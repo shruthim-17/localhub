@@ -417,7 +417,7 @@ function initAuthPage() {
         if (captchaCode) captchaCode.textContent = 'RETRY';
         if (captchaChallengeId) captchaChallengeId.value = '';
         if (captchaInput) captchaInput.value = '';
-        showAuthStatus('The server is offline. Please start KaryaMitra and try again.');
+        showAuthStatus('The service is temporarily unavailable. Please try again later.');
         return;
       }
       clearAuthStatus();
@@ -542,7 +542,7 @@ function initAuthPage() {
             await loadCaptchaChallenge();
             showAuthStatus('That security code expired. A new code is ready; please enter it and try again.');
           } else if (!res) {
-            showAuthStatus('The server is offline. Please start KaryaMitra and try again.');
+            showAuthStatus('The service is temporarily unavailable. Please try again later.');
           } else {
             showAuthStatus(errorMessage);
           }
@@ -573,7 +573,7 @@ function initAuthPage() {
             await loadCaptchaChallenge();
             showAuthStatus('That security code expired. A new code is ready; please enter it and try again.');
           } else if (!res) {
-            showAuthStatus('The server is offline. Please start KaryaMitra and try again.');
+            showAuthStatus('The service is temporarily unavailable. Please try again later.');
           } else {
             showAuthStatus(errorMessage);
           }

@@ -8,7 +8,24 @@ require('dotenv').config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const isProductionDeployment = process.env.NODE_ENV === 'production'
+  || (process.env.NETLIFY === 'true' && process.env.NETLIFY_DEV !== 'true');
 
+app.use((req, res, next) => {
+  if (!Buffer.isBuffer(req.body)) return next();
+  if (req.is('application/x-www-form-urlencoded')) {
+    req.body = Object.fromEntries(new URLSearchParams(req.body.toString('utf8')));
+    return next();
+  }
+  if (!req.is('application/json')) return next();
+  try {
+    req.body = req.body.length ? JSON.parse(req.body.toString('utf8')) : {};
+  } catch (error) {
+    return res.status(400).json({ success: false, error: 'Invalid JSON request body.' });
+  }
+  next();
+});
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname)));
@@ -313,13 +330,18 @@ let posts = [
   }
 ];
 
-const mongoUri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/karyamitra';
+const configuredMongoUri = process.env.MONGODB_URI;
+const mongoUri = configuredMongoUri || 'mongodb://127.0.0.1:27017/karyamitra';
 const useMongo = process.env.USE_IN_MEMORY !== 'true';
 let mongoReady = false;
+let databaseConnectionPromise = null;
+let databaseSeedPromise = null;
 const otpStore = new Map();
 const feedbackStore = [];
 const supportRequests = [];
-const captchaSecret = process.env.CAPTCHA_SECRET || 'karyamitra-captcha-secret';
+const captchaSecret = process.env.CAPTCHA_SECRET
+  || (isProductionDeployment ? '' : 'karyamitra-captcha-secret');
+const authSecretReady = !isProductionDeployment || captchaSecret.length >= 32;
 
 function createLoginChallenge() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -399,18 +421,55 @@ const Service = mongoose.models.KaryaMitraService || mongoose.model('KaryaMitraS
 const Post = mongoose.models.KaryaMitraPost || mongoose.model('KaryaMitraPost', postSchema);
 
 async function connectDatabase() {
-  if (!useMongo) return;
-  try {
-    await mongoose.connect(mongoUri, { dbName: process.env.MONGODB_DB || 'karyamitra' });
+  if (!useMongo) {
+    if (isProductionDeployment) console.error('Persistent MongoDB storage is required in production.');
+    return false;
+  }
+  if (mongoReady && mongoose.connection.readyState === 1) return true;
+  if (databaseConnectionPromise) return databaseConnectionPromise;
+  if (isProductionDeployment && !configuredMongoUri) {
+    console.error('MONGODB_URI is required in production.');
+    return false;
+  }
+
+  databaseConnectionPromise = mongoose.connect(mongoUri, {
+    dbName: process.env.MONGODB_DB || 'karyamitra',
+    serverSelectionTimeoutMS: 5000,
+    connectTimeoutMS: 5000
+  }).then(() => {
     mongoReady = true;
     console.log('MongoDB connected to karyamitra.');
-  } catch (error) {
-    console.log('MongoDB connection fallback; using in-memory store.');
+    return true;
+  }).catch((error) => {
+    mongoReady = false;
+    if (isProductionDeployment) {
+      console.error('MongoDB unavailable; persistent account operations are disabled:', error.message);
+    } else {
+      console.warn('MongoDB unavailable; using in-memory store:', error.message);
+    }
+    return false;
+  }).finally(() => {
+    databaseConnectionPromise = null;
+  });
+  return databaseConnectionPromise;
+}
+
+async function initializeBackend() {
+  const connected = await connectDatabase();
+  if (connected) {
+    if (!databaseSeedPromise) {
+      databaseSeedPromise = seedDatabase().catch((error) => {
+        databaseSeedPromise = null;
+        throw error;
+      });
+    }
+    await databaseSeedPromise;
   }
+  return { database: mongoReady ? 'connected' : isProductionDeployment ? 'unavailable' : 'in-memory' };
 }
 
 async function seedDatabase() {
-  if (!mongoReady) return;
+  if (!mongoReady || isProductionDeployment) return;
   const seedUser = users[0];
   if (seedUser) {
     await User.updateOne({ email: seedUser.email }, { $setOnInsert: seedUser }, { upsert: true });
@@ -431,10 +490,18 @@ function cleanDocuments(documents) {
 
 // Health & Ping
 app.get('/api/health', (req, res) => {
-  res.json({ success: true, database: mongoReady ? 'connected' : 'in-memory', authMode: 'password' });
+  const ready = !isProductionDeployment || (mongoReady && authSecretReady);
+  res.status(ready ? 200 : 503).json({
+    success: ready,
+    database: mongoReady ? 'connected' : isProductionDeployment ? 'unavailable' : 'in-memory',
+    authMode: ready ? 'password' : 'unavailable'
+  });
 });
 
 app.get('/api/login-challenge', (req, res) => {
+  if (isProductionDeployment && (!mongoReady || !authSecretReady)) {
+    return res.status(503).json({ success: false, error: 'Verification is temporarily unavailable. Please try again later.' });
+  }
   res.json({ success: true, ...createLoginChallenge() });
 });
 
@@ -462,6 +529,9 @@ function consumeLoginChallenge(challengeId, challengeAnswer) {
 
 // Authentication
 app.post('/api/register', async (req, res) => {
+  if (isProductionDeployment && (!mongoReady || !authSecretReady)) {
+    return res.status(503).json({ success: false, error: 'Account service is temporarily unavailable. Please try again later.' });
+  }
   const { name, email, password, challengeId, challengeAnswer } = req.body;
   const normalizedEmail = email ? email.trim().toLowerCase() : '';
   const trimmedName = name ? name.trim() : '';
@@ -509,6 +579,9 @@ app.post('/api/register', async (req, res) => {
 });
 
 app.post('/api/login', async (req, res) => {
+  if (isProductionDeployment && (!mongoReady || !authSecretReady)) {
+    return res.status(503).json({ success: false, error: 'Account service is temporarily unavailable. Please try again later.' });
+  }
   const { email, password, challengeId, challengeAnswer } = req.body;
   const normalizedEmail = email ? email.trim().toLowerCase() : '';
   const trimmedPassword = password ? password.trim() : '';
@@ -938,8 +1011,15 @@ app.post('/api/post', async (req, res) => {
   return res.json({ success: true, message: 'Community post published successfully!', post: newPost });
 });
 
-connectDatabase().then(seedDatabase).then(() => {
-  app.listen(PORT, () => {
-    console.log('KaryaMitra backend running at http://localhost:' + PORT);
+if (require.main === module) {
+  initializeBackend().then(() => {
+    app.listen(PORT, HOST, () => {
+      console.log(`KaryaMitra backend running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+    });
+  }).catch((error) => {
+    console.error('KaryaMitra backend failed to initialize:', error);
+    process.exitCode = 1;
   });
-});
+}
+
+module.exports = { app, initializeBackend };
