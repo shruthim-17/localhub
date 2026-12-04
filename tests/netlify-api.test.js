@@ -10,18 +10,20 @@ process.env.CAPTCHA_SECRET = 'local-test-only-secret';
 const { handler } = require('../netlify/functions/api');
 
 function request(method, path, body, rawUrlPath = path) {
+  const url = new URL(rawUrlPath, 'https://preview.local');
   return handler({
     httpMethod: method,
     path,
     rawPath: path,
-    rawUrl: 'https://preview.local' + rawUrlPath,
+    rawUrl: url.toString(),
+    queryStringParameters: Object.fromEntries(url.searchParams),
     headers: { host: 'preview.local', 'content-type': 'application/json' },
     body: body ? JSON.stringify(body) : null,
     isBase64Encoded: false
   }, {});
 }
 
-test('Netlify handler serves health, verification, account, and help routes', async () => {
+test('Netlify handler links new listings and fulfilled jobs to profile history', async () => {
   const health = await request('GET', '/.netlify/functions/api/health', null, '/api/health');
   assert.equal(health.statusCode, 200);
   assert.equal(JSON.parse(health.body).database, 'in-memory');
@@ -51,6 +53,66 @@ test('Netlify handler serves health, verification, account, and help routes', as
   }, '/api/login');
   assert.equal(login.statusCode, 200, login.body);
 
+  const jobTitle = 'Preview Job ' + Date.now();
+  const job = await request('POST', '/.netlify/functions/api/post', {
+    type: 'job',
+    title: jobTitle,
+    contactName: account.name,
+    email: account.email,
+    location: 'Hyderabad, Telangana'
+  }, '/api/post');
+  assert.equal(job.statusCode, 200, job.body);
+  const jobRecord = JSON.parse(job.body).job;
+  assert.equal(jobRecord.ownerEmail, account.email);
+
+  const fulfill = await request(
+    'POST',
+    '/.netlify/functions/api/jobs/' + jobRecord.id + '/fulfill',
+    null,
+    '/api/jobs/' + jobRecord.id + '/fulfill'
+  );
+  assert.equal(fulfill.statusCode, 200, fulfill.body);
+
+  const serviceTitle = 'Preview Service ' + Date.now();
+  const service = await request('POST', '/.netlify/functions/api/post', {
+    type: 'service',
+    title: serviceTitle,
+    contactName: account.name,
+    email: account.email,
+    location: 'Hyderabad, Telangana'
+  }, '/api/post');
+  assert.equal(service.statusCode, 200, service.body);
+  assert.equal(JSON.parse(service.body).service.ownerEmail, account.email);
+
+  const communityTitle = 'Preview Community ' + Date.now();
+  const community = await request('POST', '/.netlify/functions/api/post', {
+    type: 'community',
+    title: communityTitle,
+    contactName: account.name,
+    email: account.email,
+    location: 'Hyderabad, Telangana'
+  }, '/api/post');
+  assert.equal(community.statusCode, 200, community.body);
+  assert.equal(JSON.parse(community.body).post.ownerEmail, account.email);
+
+  const services = JSON.parse((await request('GET', '/.netlify/functions/api/services', null, '/api/services')).body);
+  assert.ok(services.services.some(item => item.title === serviceTitle));
+  const posts = JSON.parse((await request('GET', '/.netlify/functions/api/posts', null, '/api/posts')).body);
+  assert.ok(posts.posts.some(item => item.title === communityTitle));
+  const history = JSON.parse((await request(
+    'GET',
+    '/.netlify/functions/api/user/history?email=' + encodeURIComponent(account.email),
+    null,
+    '/api/user/history?email=' + encodeURIComponent(account.email)
+  )).body);
+  assert.ok(history.myServices.some(item => item.title === serviceTitle), JSON.stringify(history));
+  assert.ok(history.myPosts.some(item => item.title === communityTitle), JSON.stringify(history));
+  assert.equal(history.jobCount, 1, JSON.stringify(history));
+  assert.equal(history.fulfilledJobCount, 1, JSON.stringify(history));
+  assert.equal(history.serviceCount, 1, JSON.stringify(history));
+  assert.equal(history.postCount, 1, JSON.stringify(history));
+  assert.equal(history.myJobs.find(item => item.title === jobTitle).status, 'fulfilled');
+
   const help = await request('POST', '/.netlify/functions/api/help', { question: 'How do I use Telugu voice?' }, '/api/help');
   assert.equal(help.statusCode, 200, help.body);
   assert.equal(JSON.parse(help.body).success, true);
@@ -74,6 +136,11 @@ test('production refuses account and verification requests without persistent co
       assert.equal((await request('GET', '/api/login-challenge')).statusCode, 503);
       assert.equal((await request('POST', '/api/register', { name: 'Test', email: 'test@example.test', password: 'pass123' })).statusCode, 503);
       assert.equal((await request('POST', '/api/login', { email: 'test@example.test', password: 'pass123' })).statusCode, 503);
+      const post = await request('POST', '/api/post', { type: 'community', title: 'Must not be ephemeral' });
+      assert.equal(post.statusCode, 503);
+      assert.match(JSON.parse(post.body).error, /persistent storage/i);
+      const fulfill = await request('POST', '/api/jobs/123/fulfill');
+      assert.equal(fulfill.statusCode, 503);
       assert.equal((await request('POST', '/api/help', { question: 'Help' })).statusCode, 200);
     })().catch(error => { console.error(error); process.exitCode = 1; });
   `;

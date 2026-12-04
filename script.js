@@ -1180,16 +1180,42 @@ async function initHomePage() {
 
   grid.innerHTML = '<div class="data-state">Loading fresh nearby opportunities...</div>';
 
-  const data = await fetchJson(withCity('/jobs'));
+  const serviceGrid = document.getElementById('homeServicesGrid');
+  const communityList = document.getElementById('homeCommunityFeedList');
+  if (serviceGrid) serviceGrid.innerHTML = '<div class="data-state">Loading nearby services...</div>';
+  if (communityList) communityList.innerHTML = '<div class="data-state">Loading community updates...</div>';
+
+  const [data, serviceData, communityData] = await Promise.all([
+    fetchJson(withCity('/jobs')),
+    fetchJson(withCity('/services')),
+    fetchJson(withCity('/posts'))
+  ]);
   if (!data || !data.jobs || data.jobs.length === 0) {
     grid.innerHTML = '<div class="data-state">No jobs found nearby. Post one with the ➕ button!</div>';
-    return;
+  } else {
+    grid.innerHTML = '';
+    data.jobs.slice(0, 4).forEach(job => {
+      grid.appendChild(createJobCard(job));
+    });
   }
 
-  grid.innerHTML = '';
-  data.jobs.slice(0, 4).forEach(job => {
-    grid.appendChild(createJobCard(job));
-  });
+  if (serviceGrid) {
+    if (serviceData && serviceData.services && serviceData.services.length > 0) {
+      serviceGrid.innerHTML = '';
+      serviceData.services.slice(0, 3).forEach(service => serviceGrid.appendChild(createServiceProviderCard(service)));
+    } else {
+      serviceGrid.innerHTML = '<div class="data-state">No nearby services listed yet.</div>';
+    }
+  }
+
+  if (communityList) {
+    if (communityData && communityData.posts && communityData.posts.length > 0) {
+      communityList.innerHTML = '';
+      communityData.posts.slice(0, 3).forEach(post => communityList.appendChild(createCommunityCard(post)));
+    } else {
+      communityList.innerHTML = '<div class="data-state">No community updates nearby yet.</div>';
+    }
+  }
 }
 
 async function triggerHomeSearch(query) {
@@ -1513,6 +1539,8 @@ function createJobCard(job) {
             alert('🎉 Job marked as fulfilled! It has been removed from the public board and archived in your Profile History.');
             if (window.location.pathname.includes('work')) initWorkPage();
             else if (window.location.pathname.includes('home')) initHomePage();
+          } else {
+            alert((res && res.error) || 'The job could not be updated. Please try again.');
           }
         }
       });
@@ -1865,11 +1893,18 @@ function initProfilePage() {
     const data = await fetchJson(historyUrl());
     if (!data || !data.success) return;
     if (serviceCountBadge) serviceCountBadge.textContent = data.serviceCount + ' ACTIVE';
-    if (jobCountBadge) jobCountBadge.textContent = data.jobCount + ' POSTED';
+    if (jobCountBadge) {
+      jobCountBadge.textContent = data.jobCount + ' POSTED' +
+        (data.fulfilledJobCount ? ' · ' + data.fulfilledJobCount + ' FOUND' : '');
+    }
     if (postCountBadge) postCountBadge.textContent = data.postCount + ' POSTS';
   }
 
   loadProfileCounts();
+  window.addEventListener('focus', loadProfileCounts);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) loadProfileCounts();
+  });
 
   if (user.email) {
     fetchJson('/user/profile?email=' + encodeURIComponent(user.email)).then(data => {
@@ -2177,14 +2212,16 @@ function setupInteractivePostModal() {
       };
 
       const res = await fetchJson('/post', { method: 'POST', body: JSON.stringify(payload) });
-      modal.classList.remove('open');
 
       if (res && res.success) {
+        modal.classList.remove('open');
         announceVoiceAction('Your job post was accepted and published.');
         alert('🎉 Job Opening published live! It is now visible on the Work and Home pages.');
         if (window.location.pathname.includes('work')) initWorkPage();
         else if (window.location.pathname.includes('home')) initHomePage();
         else window.location.href = 'work.html';
+      } else {
+        alert((res && res.error) || 'Your job could not be published. Please try again.');
       }
     });
   }
@@ -2205,13 +2242,15 @@ function setupInteractivePostModal() {
       };
 
       const res = await fetchJson('/post', { method: 'POST', body: JSON.stringify(payload) });
-      modal.classList.remove('open');
 
       if (res && res.success) {
+        modal.classList.remove('open');
         announceVoiceAction('Your service post was accepted and published.');
         alert('🎉 Your Service has been listed live! Neighbors can now call and book you.');
         if (window.location.pathname.includes('services')) initServicesPage();
         else window.location.href = 'services.html';
+      } else {
+        alert((res && res.error) || 'Your service could not be published. Please try again.');
       }
     });
   }
@@ -2231,13 +2270,15 @@ function setupInteractivePostModal() {
       };
 
       const res = await fetchJson('/post', { method: 'POST', body: JSON.stringify(payload) });
-      modal.classList.remove('open');
 
       if (res && res.success) {
+        modal.classList.remove('open');
         announceVoiceAction('Your community post was accepted and published.');
         alert('🎉 Community Notice published live to the neighborhood feed!');
         if (window.location.pathname.includes('community')) initCommunityPage();
         else window.location.href = 'community.html';
+      } else {
+        alert((res && res.error) || 'Your community post could not be published. Please try again.');
       }
     });
   }

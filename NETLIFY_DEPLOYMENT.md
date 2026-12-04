@@ -14,6 +14,14 @@ Do not set `USE_IN_MEMORY=true` in a Netlify deployment. Production health, veri
 
 For MongoDB Atlas, configure network access for Netlify Functions using a provider-supported static egress option where available. Do not open database access to all IP addresses unless you understand and accept that exposure.
 
+## Publishing code changes
+
+Editing files in VS Code changes only your local working copy; it does not update the public Netlify URL by itself.
+
+If the Netlify site is connected to this Git repository, commit and push your changes to the branch configured for Production. Netlify will run `npm run build:netlify`, publish `dist`, and deploy the API function. Wait for the Production deploy to finish successfully, then verify the public URL. Changes pushed to other branches may create Deploy Previews instead.
+
+If the site is not connected to Git, publish through the Netlify UI or CLI using the configured build command and publish directory. Environment-variable changes also require a new deploy to take effect.
+
 ## Existing accounts
 
 If existing accounts are already in MongoDB, point `MONGODB_URI` and `MONGODB_DB` at that same database so their records and password hashes remain available. If moving to a different MongoDB cluster, back up and migrate the `karyamitrousers` collection before enabling production registration and login. Confirm the source and target database names before migrating; this project cannot recover accounts that existed only in a local in-memory process.
@@ -27,7 +35,8 @@ After setting the Deploy Preview environment variables, deploy a preview and ver
 1. `GET /api/health` returns HTTP 200 and reports `"database":"connected"`.
 2. The login page loads a verification code, and its refresh button returns a new one.
 3. Register a disposable test account, then sign in with it.
-4. Ask the help assistant a question and confirm it receives a response.
+4. Publish a job, mark it as fulfilled, and publish one service and one community post; confirm the profile counts and history update after reloading.
+5. Ask the help assistant a question and confirm it receives a response.
 
 Use a preview database for these checks, not the production account database. Do not publish registration or login until storage is persistent and any existing accounts have been migrated.
 

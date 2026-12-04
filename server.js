@@ -412,6 +412,7 @@ const postSchema = new mongoose.Schema({
   contactName: String,
   phone: String,
   ownerPhone: String,
+  ownerEmail: String,
   location: String,
 }, { timestamps: true });
 
@@ -749,17 +750,24 @@ app.get(['/api/jobs', '/api/work'], async (req, res) => {
 
 // Mark Job as Fulfilled (Helper Found) -> Removes from public board and keeps in user history
 app.post('/api/jobs/:id/fulfill', async (req, res) => {
+  if (isProductionDeployment && !mongoReady) {
+    return res.status(503).json({ success: false, error: 'Job updates are temporarily unavailable because persistent storage is not connected. Please try again later.' });
+  }
+
   const jobId = parseInt(req.params.id, 10);
+  if (!Number.isSafeInteger(jobId)) {
+    return res.status(400).json({ success: false, error: 'Invalid job id.' });
+  }
   const closedTimestamp = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
   if (mongoReady) {
-    await Job.updateOne({ id: jobId }, { $set: { status: 'fulfilled', closedAt: closedTimestamp } });
+    const result = await Job.updateOne({ id: jobId }, { $set: { status: 'fulfilled', closedAt: closedTimestamp } });
+    if (!result.matchedCount) return res.status(404).json({ success: false, error: 'Job listing not found.' });
   } else {
     const j = jobs.find(item => item.id === jobId);
-    if (j) {
-      j.status = 'fulfilled';
-      j.closedAt = closedTimestamp;
-    }
+    if (!j) return res.status(404).json({ success: false, error: 'Job listing not found.' });
+    j.status = 'fulfilled';
+    j.closedAt = closedTimestamp;
   }
 
   res.json({ success: true, message: 'Job marked as fulfilled! Helper found and moved to history.' });
@@ -844,7 +852,7 @@ app.delete('/api/posts/:id', async (req, res) => {
 app.get('/api/user/history', async (req, res) => {
   const phone = req.query.phone || '';
   const email = req.query.email || '';
-  const name = (req.query.name || 'Shruthi').toLowerCase();
+  const name = String(req.query.name || '').trim().toLowerCase();
 
   const allJobs = mongoReady ? cleanDocuments(await Job.find().sort({ createdAt: -1 })) : jobs;
   const allServices = mongoReady ? cleanDocuments(await Service.find().sort({ createdAt: -1 })) : services;
@@ -856,14 +864,15 @@ app.get('/api/user/history', async (req, res) => {
   const isOwner = (item) => {
     if (normalizedPhone && (normalize(item.phone) === normalizedPhone || normalize(item.ownerPhone) === normalizedPhone)) return true;
     if (normalizedEmail && String(item.ownerEmail || '').trim().toLowerCase() === normalizedEmail) return true;
-    if (item.contactName && item.contactName.toLowerCase().includes(name)) return true;
-    if (item.providerName && item.providerName.toLowerCase().includes(name)) return true;
+    if (name && item.contactName && item.contactName.toLowerCase().includes(name)) return true;
+    if (name && item.providerName && item.providerName.toLowerCase().includes(name)) return true;
     return false;
   };
 
   const myJobs = allJobs.filter(isOwner);
   const myServices = allServices.filter(isOwner);
   const myPosts = allPosts.filter(isOwner);
+  const fulfilledJobCount = myJobs.filter(job => job.status === 'fulfilled').length;
 
   res.json({
     success: true,
@@ -871,6 +880,7 @@ app.get('/api/user/history', async (req, res) => {
     myServices: myServices.filter(service => service.status !== 'deleted'),
     myPosts,
     jobCount: myJobs.length,
+    fulfilledJobCount,
     serviceCount: myServices.filter(service => service.status !== 'deleted').length,
     postCount: myPosts.length
   });
@@ -922,6 +932,10 @@ app.get('/api/search', async (req, res) => {
 
 // Create Post Endpoint (Handles Job, Service, and Community types)
 app.post('/api/post', async (req, res) => {
+  if (isProductionDeployment && !mongoReady) {
+    return res.status(503).json({ success: false, error: 'Post service is temporarily unavailable because persistent storage is not connected. Please try again later.' });
+  }
+
   const { type, title, detail, description, salary, timing, price, category, location, phone, contactName, name, email } = req.body;
   const postType = (type || 'job').toLowerCase();
   const postTitle = (title || '').trim();
@@ -1001,6 +1015,7 @@ app.post('/api/post', async (req, res) => {
     contactName: contactPerson,
     phone: contactPhone,
     ownerPhone: contactPhone,
+    ownerEmail: contactEmail,
     location: postLocation,
     createdAt: new Date().toISOString()
   };
