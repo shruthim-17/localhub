@@ -326,38 +326,79 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function setupActionVoiceFeedback() {
-  document.addEventListener('click', event => {
-    const link = event.target.closest('a[href]');
-    if (!link || link.closest('.voice-assistant') || link.target === '_blank') return;
-    const href = link.getAttribute('href');
-    if (!href || href.startsWith('#') || /^(https?:|mailto:|tel:)/i.test(href)) return;
-    event.preventDefault();
-    const pageNames = {
-      'home.html': 'homepage',
-      'services.html': 'services',
-      'work.html': 'work',
-      'community.html': 'community',
-      'profile.html': 'profile',
-      'details.html': 'platform',
-      'index.html': 'login'
-    };
-    const target = href.split('?')[0].split('#')[0];
-    announceAndNavigate(getPageActionMessage(pageNames[target] || 'the selected page'), href);
-  }, true);
+  const pageNames = {
+    'home.html': 'homepage',
+    'services.html': 'services',
+    'work.html': 'work',
+    'community.html': 'community',
+    'profile.html': 'profile',
+    'details.html': 'platform',
+    'index.html': 'login'
+  };
 
-  document.addEventListener('click', event => {
-    const button = event.target.closest('button');
-    if (!button || button.closest('.voice-assistant') || button.id === 'voiceResponseToggle') return;
-    if (button.classList.contains('voice-btn')) return;
-    const label = (button.getAttribute('aria-label') || button.title || button.textContent || '')
+  function getPageActionFromHref(href) {
+    const destination = new URL(href, window.location.href);
+    if (destination.origin !== window.location.origin) return '';
+    const filename = decodeURIComponent(destination.pathname.split('/').pop() || 'index.html').toLowerCase();
+    return pageNames[filename] || filename.replace(/\.html$/, '').replace(/[-_]+/g, ' ').trim() || 'page';
+  }
+
+  function getControlAnnouncement(control) {
+    if (control.id === 'openPostSheetBtn') return 'Opening the posting options.';
+    if (control.id === 'openLocationModalBtn') return 'Opening location settings.';
+
+    const postTypeMessages = {
+      selectJobTypeBtn: 'Opening the job posting form.',
+      selectServiceTypeBtn: 'Opening the service posting form.',
+      selectCommunityTypeBtn: 'Opening the community posting form.'
+    };
+    if (postTypeMessages[control.id]) return postTypeMessages[control.id];
+
+    const labelElement = control.querySelector('h3');
+    const label = (control.getAttribute('aria-label') || control.title || (labelElement && labelElement.textContent) || control.textContent || '')
       .replace(/[^\p{L}\p{N}\s]/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!label || /^(close|back|clear)$/i.test(label)) return;
-    const actionMessage = button.id === 'openPostSheetBtn' || /\bpost\b/i.test(label)
-      ? getPageActionMessage('post')
-      : 'Opening ' + label.toLowerCase() + '.';
-    announceVoiceAction(actionMessage);
+    if (!label) return '';
+    if (control.id === 'toggleCategoriesBtn') return 'Showing all service categories.';
+    if (/^(close|✕)$/i.test(label)) return 'Closing the dialog.';
+    if (/^clear\b/i.test(label)) return 'Clearing the search.';
+    if (control.matches('.category-card')) return 'Filtering services by ' + label + '.';
+    if (control.matches('.action-card')) return 'Opening ' + label.toLowerCase() + '.';
+    if (control.tagName === 'BUTTON' && control.type === 'submit') return 'Submitting ' + label.toLowerCase() + '.';
+    return 'Selecting ' + label.toLowerCase() + '.';
+  }
+
+  document.addEventListener('click', event => {
+    const clickedElement = event.target instanceof Element ? event.target : null;
+    if (!clickedElement) return;
+    const link = clickedElement.closest('a[href]');
+    if (!link || link.closest('.voice-assistant') || link.target === '_blank' || link.hasAttribute('download')) return;
+    const href = link.getAttribute('href');
+    if (!href || href.startsWith('#') || /^(https?:|mailto:|tel:)/i.test(href)
+      || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    let action;
+    try {
+      action = getPageActionFromHref(href);
+    } catch (error) {
+      console.warn('Could not determine navigation announcement:', error);
+      return;
+    }
+    if (!action) return;
+    event.preventDefault();
+    announceAndNavigate(getPageActionMessage(action), href);
+    return;
+
+  }, true);
+
+  document.addEventListener('click', event => {
+    const clickedElement = event.target instanceof Element ? event.target : null;
+    if (!clickedElement) return;
+    const control = clickedElement.closest('button, [role="button"], .post-type-card, .category-card, .action-card, #openLocationModalBtn');
+    if (!control || control.closest('.voice-assistant') || control.id === 'voiceResponseToggle') return;
+    if (control.classList.contains('voice-btn')) return;
+    const message = getControlAnnouncement(control);
+    if (message) announceVoiceAction(message);
   }, true);
 }
 
@@ -417,7 +458,7 @@ function initAuthPage() {
         if (captchaCode) captchaCode.textContent = 'RETRY';
         if (captchaChallengeId) captchaChallengeId.value = '';
         if (captchaInput) captchaInput.value = '';
-        showAuthStatus('The server is offline. Please start KaryaMitra and try again.');
+        showAuthStatus('The service is temporarily unavailable. Please try again later.');
         return;
       }
       clearAuthStatus();
@@ -542,7 +583,7 @@ function initAuthPage() {
             await loadCaptchaChallenge();
             showAuthStatus('That security code expired. A new code is ready; please enter it and try again.');
           } else if (!res) {
-            showAuthStatus('The server is offline. Please start KaryaMitra and try again.');
+            showAuthStatus('The service is temporarily unavailable. Please try again later.');
           } else {
             showAuthStatus(errorMessage);
           }
@@ -573,7 +614,7 @@ function initAuthPage() {
             await loadCaptchaChallenge();
             showAuthStatus('That security code expired. A new code is ready; please enter it and try again.');
           } else if (!res) {
-            showAuthStatus('The server is offline. Please start KaryaMitra and try again.');
+            showAuthStatus('The service is temporarily unavailable. Please try again later.');
           } else {
             showAuthStatus(errorMessage);
           }
@@ -1139,16 +1180,42 @@ async function initHomePage() {
 
   grid.innerHTML = '<div class="data-state">Loading fresh nearby opportunities...</div>';
 
-  const data = await fetchJson(withCity('/jobs'));
+  const serviceGrid = document.getElementById('homeServicesGrid');
+  const communityList = document.getElementById('homeCommunityFeedList');
+  if (serviceGrid) serviceGrid.innerHTML = '<div class="data-state">Loading nearby services...</div>';
+  if (communityList) communityList.innerHTML = '<div class="data-state">Loading community updates...</div>';
+
+  const [data, serviceData, communityData] = await Promise.all([
+    fetchJson(withCity('/jobs')),
+    fetchJson(withCity('/services')),
+    fetchJson(withCity('/posts'))
+  ]);
   if (!data || !data.jobs || data.jobs.length === 0) {
     grid.innerHTML = '<div class="data-state">No jobs found nearby. Post one with the ➕ button!</div>';
-    return;
+  } else {
+    grid.innerHTML = '';
+    data.jobs.slice(0, 4).forEach(job => {
+      grid.appendChild(createJobCard(job));
+    });
   }
 
-  grid.innerHTML = '';
-  data.jobs.slice(0, 4).forEach(job => {
-    grid.appendChild(createJobCard(job));
-  });
+  if (serviceGrid) {
+    if (serviceData && serviceData.services && serviceData.services.length > 0) {
+      serviceGrid.innerHTML = '';
+      serviceData.services.slice(0, 3).forEach(service => serviceGrid.appendChild(createServiceProviderCard(service)));
+    } else {
+      serviceGrid.innerHTML = '<div class="data-state">No nearby services listed yet.</div>';
+    }
+  }
+
+  if (communityList) {
+    if (communityData && communityData.posts && communityData.posts.length > 0) {
+      communityList.innerHTML = '';
+      communityData.posts.slice(0, 3).forEach(post => communityList.appendChild(createCommunityCard(post)));
+    } else {
+      communityList.innerHTML = '<div class="data-state">No community updates nearby yet.</div>';
+    }
+  }
 }
 
 async function triggerHomeSearch(query) {
@@ -1472,6 +1539,8 @@ function createJobCard(job) {
             alert('🎉 Job marked as fulfilled! It has been removed from the public board and archived in your Profile History.');
             if (window.location.pathname.includes('work')) initWorkPage();
             else if (window.location.pathname.includes('home')) initHomePage();
+          } else {
+            alert((res && res.error) || 'The job could not be updated. Please try again.');
           }
         }
       });
@@ -1824,11 +1893,18 @@ function initProfilePage() {
     const data = await fetchJson(historyUrl());
     if (!data || !data.success) return;
     if (serviceCountBadge) serviceCountBadge.textContent = data.serviceCount + ' ACTIVE';
-    if (jobCountBadge) jobCountBadge.textContent = data.jobCount + ' POSTED';
+    if (jobCountBadge) {
+      jobCountBadge.textContent = data.jobCount + ' POSTED' +
+        (data.fulfilledJobCount ? ' · ' + data.fulfilledJobCount + ' FOUND' : '');
+    }
     if (postCountBadge) postCountBadge.textContent = data.postCount + ' POSTS';
   }
 
   loadProfileCounts();
+  window.addEventListener('focus', loadProfileCounts);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) loadProfileCounts();
+  });
 
   if (user.email) {
     fetchJson('/user/profile?email=' + encodeURIComponent(user.email)).then(data => {
@@ -2136,14 +2212,16 @@ function setupInteractivePostModal() {
       };
 
       const res = await fetchJson('/post', { method: 'POST', body: JSON.stringify(payload) });
-      modal.classList.remove('open');
 
       if (res && res.success) {
+        modal.classList.remove('open');
         announceVoiceAction('Your job post was accepted and published.');
         alert('🎉 Job Opening published live! It is now visible on the Work and Home pages.');
         if (window.location.pathname.includes('work')) initWorkPage();
         else if (window.location.pathname.includes('home')) initHomePage();
         else window.location.href = 'work.html';
+      } else {
+        alert((res && res.error) || 'Your job could not be published. Please try again.');
       }
     });
   }
@@ -2164,13 +2242,15 @@ function setupInteractivePostModal() {
       };
 
       const res = await fetchJson('/post', { method: 'POST', body: JSON.stringify(payload) });
-      modal.classList.remove('open');
 
       if (res && res.success) {
+        modal.classList.remove('open');
         announceVoiceAction('Your service post was accepted and published.');
         alert('🎉 Your Service has been listed live! Neighbors can now call and book you.');
         if (window.location.pathname.includes('services')) initServicesPage();
         else window.location.href = 'services.html';
+      } else {
+        alert((res && res.error) || 'Your service could not be published. Please try again.');
       }
     });
   }
@@ -2190,13 +2270,15 @@ function setupInteractivePostModal() {
       };
 
       const res = await fetchJson('/post', { method: 'POST', body: JSON.stringify(payload) });
-      modal.classList.remove('open');
 
       if (res && res.success) {
+        modal.classList.remove('open');
         announceVoiceAction('Your community post was accepted and published.');
         alert('🎉 Community Notice published live to the neighborhood feed!');
         if (window.location.pathname.includes('community')) initCommunityPage();
         else window.location.href = 'community.html';
+      } else {
+        alert((res && res.error) || 'Your community post could not be published. Please try again.');
       }
     });
   }
