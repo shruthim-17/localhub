@@ -107,7 +107,7 @@ html, body {
   z-index: 1;
   max-width: 1100px;
   margin: 0 auto;
-  padding: 1.75rem 1.5rem 7.5rem;
+  padding: 1.75rem 1.5rem 115px;
   display: flex;
   flex-direction: column;
   gap: 1.4rem;
@@ -2140,6 +2140,7 @@ button {
   display: grid;
   justify-items: end;
   gap: 0.65rem;
+  pointer-events: none;
 }
 
 .voice-assistant-btn {
@@ -2154,6 +2155,7 @@ button {
   font-size: 1.45rem;
   box-shadow: 0 10px 26px rgba(79, 70, 229, 0.35);
   transition: transform 180ms ease, box-shadow 180ms ease;
+  pointer-events: auto;
 }
 
 .voice-assistant-btn:hover, .voice-assistant-btn.is-listening {
@@ -2171,35 +2173,16 @@ button {
   opacity: 0.65;
 }
 
-.voice-assistant-panel {
-  display: grid;
-  gap: 0.2rem;
-  width: min(280px, calc(100vw - 2rem));
-  padding: 0.8rem 0.95rem;
-  border-radius: 14px;
-  color: #ffffff;
-  background: rgba(15, 23, 42, 0.94);
-  box-shadow: var(--shadow-lg);
-  opacity: 0;
-  transform: translateY(8px);
-  pointer-events: none;
-  transition: opacity 180ms ease, transform 180ms ease;
-}
-
-.voice-assistant-panel.visible {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-.voice-assistant-panel strong {
-  font-size: 0.8rem;
-  color: #c7d2fe;
-}
-
-.voice-assistant-panel span {
-  font-size: 0.78rem;
-  line-height: 1.4;
-  color: #e2e8f0;
+.voice-assistant-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 @keyframes voicePulse {
@@ -2239,7 +2222,7 @@ button {
 
 @media (max-width: 768px) {
   .page-shell {
-    padding: 1.25rem 1rem 7.5rem;
+    padding: 1.25rem 1rem 115px;
   }
   .purpose-grid, .details-grid, .card-grid {
     grid-template-columns: 1fr;
@@ -2281,6 +2264,35 @@ button {
   .voice-assistant {
     right: 0.75rem;
     bottom: 5.8rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .bottom-nav {
+    width: calc(100% - 1rem);
+    bottom: max(0.5rem, env(safe-area-inset-bottom));
+    gap: 0.1rem;
+    padding: 0.3rem 0.25rem;
+    border-radius: 20px;
+  }
+
+  .nav-item {
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.3rem 0.05rem;
+    gap: 0.1rem;
+  }
+
+  .nav-item span {
+    font-size: clamp(0.46rem, 2vw, 0.58rem);
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+
+  .voice-assistant {
+    bottom: 88px;
+    right: 14px;
+    z-index: 900;
   }
 }
 

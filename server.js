@@ -14,6 +14,26 @@ const isNetlifyRuntime = process.env.NETLIFY === 'true'
 const isProductionDeployment = process.env.NODE_ENV === 'production'
   || (isNetlifyRuntime && process.env.NETLIFY_DEV !== 'true');
 
+const allowedCorsOrigins = new Set([
+  'https://karyamitra-preview.netlify.app',
+  'https://localhost',
+  'http://localhost',
+  'http://127.0.0.1:3000',
+  'capacitor://localhost'
+]);
+
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  res.vary('Origin');
+  if (allowedCorsOrigins.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
 app.use((req, res, next) => {
   if (!Buffer.isBuffer(req.body)) return next();
   if (req.is('application/x-www-form-urlencoded')) {
@@ -120,7 +140,7 @@ const userSchema = new mongoose.Schema({
   trustScore: { type: Number, default: null },
   ratingCount: { type: Number, default: 0 },
   language: { type: String, default: 'en-US' },
-  voiceEnabled: { type: Boolean, default: true },
+  voiceEnabled: { type: Boolean, default: false },
   lastLoginAt: Date,
   actions: [String],
 }, { timestamps: true });
@@ -354,7 +374,7 @@ app.post('/api/register', async (req, res) => {
     trustScore: null,
     ratingCount: 0,
     language: 'en-US',
-    voiceEnabled: true,
+    voiceEnabled: false,
     lastLoginAt: new Date(),
     actions: ['My Requests', 'My Jobs', 'My Posts', 'Settings'],
   };
@@ -415,7 +435,7 @@ function publicUser(user) {
   return {
     id: user.id, name: user.name, email: user.email, phone: user.phone || '', location: user.location || '', role: user.role || 'Customer',
     verified: Boolean(user.verified), phoneVerified: Boolean(user.phoneVerified), trustScore: typeof user.trustScore === 'number' ? user.trustScore : null,
-    ratingCount: user.ratingCount || 0, language: user.language || 'en-US', voiceEnabled: user.voiceEnabled !== false,
+    ratingCount: user.ratingCount || 0, language: user.language || 'en-US', voiceEnabled: user.voiceEnabled === true,
     active, lastLoginAt: user.lastLoginAt || null
   };
 }

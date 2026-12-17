@@ -2,7 +2,8 @@
 // KARYAMITRA COMPLETE DYNAMIC & INTERACTIVE CLIENT ENGINE
 // ========================================================
 
-const API_BASE = '/api';
+const isCapacitorNative = window.Capacitor?.isNativePlatform?.() || window.location.protocol === 'capacitor:';
+const API_BASE = isCapacitorNative ? 'https://karyamitra-preview.netlify.app/api' : '/api';
 const translationCache = new Map();
 const originalTextByNode = new WeakMap();
 let translationObserver = null;
@@ -378,7 +379,7 @@ async function translateText(text, targetLanguage = getTranslationLanguage(), so
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
-    const response = await fetch('/api/translate?text=' + encodeURIComponent(source) + '&source=' + encodeURIComponent(sourceLanguage) + '&target=' + encodeURIComponent(targetLanguage), { signal: controller.signal });
+    const response = await fetch(API_BASE + '/translate?text=' + encodeURIComponent(source) + '&source=' + encodeURIComponent(sourceLanguage) + '&target=' + encodeURIComponent(targetLanguage), { signal: controller.signal });
     clearTimeout(timeout);
     const data = await response.json();
     const translated = data && data.success && data.text;
@@ -479,12 +480,12 @@ function getCurrentUser() {
 function storeCurrentUser(user) {
   localStorage.setItem('karyamitraUser', JSON.stringify(user));
   localStorage.setItem('karyamitraLanguage', user.language || 'en-US');
-  localStorage.setItem('karyamitraVoiceResponses', user.voiceEnabled === false ? 'off' : 'on');
+  localStorage.setItem('karyamitraVoiceResponses', user.voiceEnabled === true ? 'on' : 'off');
 }
 
 function getVoiceResponsesEnabled() {
   const saved = localStorage.getItem('karyamitraVoiceResponses');
-  return saved === null ? getCurrentUser().voiceEnabled !== false : saved !== 'off';
+  return saved === 'on';
 }
 
 function escapeHtml(value) {
@@ -504,7 +505,12 @@ async function saveProfileUpdates(updates) {
     method: 'PATCH',
     body: JSON.stringify({ email: user.email, ...updates })
   });
-  if (result && result.success) localStorage.setItem('karyamitraUser', JSON.stringify(result.user));
+  if (result && result.success) {
+    localStorage.setItem('karyamitraUser', JSON.stringify(result.user));
+    if (Object.prototype.hasOwnProperty.call(updates, 'voiceEnabled')) {
+      localStorage.setItem('karyamitraVoiceResponses', result.user.voiceEnabled === true ? 'on' : 'off');
+    }
+  }
   return result || { success: false, error: 'Profile update could not be saved.' };
 }
 
@@ -549,7 +555,7 @@ async function fetchJson(endpoint, options = {}) {
 // INITIALIZATION
 // ========================================================
 document.addEventListener('DOMContentLoaded', () => {
-  if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
+  if (!isCapacitorNative && 'serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
     navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Offline app shell unavailable:', error));
   }
   setupLanguageSupport();
@@ -882,7 +888,7 @@ function initAuthPage() {
             phone: '',
             location: '',
             language: 'en-US',
-            voiceEnabled: true
+            voiceEnabled: false
           });
           window.location.href = 'details.html';
         } else {
@@ -915,7 +921,7 @@ function initAuthPage() {
             phone: (res.user && res.user.phone) || '',
             location: (res.user && res.user.location) || '',
             language: (res.user && res.user.language) || 'en-US',
-            voiceEnabled: !res.user || res.user.voiceEnabled !== false
+            voiceEnabled: Boolean(res.user && res.user.voiceEnabled === true)
           });
           window.location.href = 'details.html';
         } else {
@@ -1278,6 +1284,10 @@ async function announceVoiceAction(message) {
 }
 
 function announceAndNavigate(message, href) {
+  if (!getVoiceResponsesEnabled()) {
+    window.location.href = href;
+    return;
+  }
   announceVoiceAction(message).then(() => { window.location.href = href; });
 }
 
@@ -2290,7 +2300,7 @@ function initProfilePage() {
       user.phoneVerified = Boolean(data.user.phoneVerified);
       if (phoneInput && document.activeElement !== phoneInput) phoneInput.value = user.phone;
       localStorage.setItem('karyamitraLanguage', data.user.language || 'en-US');
-      localStorage.setItem('karyamitraVoiceResponses', data.user.voiceEnabled === false ? 'off' : 'on');
+      localStorage.setItem('karyamitraVoiceResponses', data.user.voiceEnabled === true ? 'on' : 'off');
       if (languageSelect) languageSelect.value = data.user.language || 'en-US';
       updateVoiceResponseToggle();
       localStorage.setItem('karyamitraUser', JSON.stringify(data.user));
@@ -2314,7 +2324,7 @@ function initProfilePage() {
     if (phoneEl) phoneEl.textContent = profile.phone || 'Not provided';
     user.phone = profile.phone || '';
     user.phoneVerified = phoneIsVerified;
-    user.voiceEnabled = profile.voiceEnabled !== false;
+    user.voiceEnabled = profile.voiceEnabled === true;
     if (savePhoneBtn) savePhoneBtn.disabled = false;
     if (trustScoreEl) trustScoreEl.textContent = typeof profile.trustScore === 'number'
       ? '⭐ ' + profile.trustScore.toFixed(1) + ' / 5.0 (' + (profile.ratingCount || 0) + ' ratings)'
@@ -2347,6 +2357,7 @@ function initProfilePage() {
     logoutBtn.addEventListener('click', () => {
       if (confirm('Are you sure you want to log out?')) {
         localStorage.removeItem('karyamitraUser');
+        localStorage.removeItem('karyamitraVoiceResponses');
         window.location.href = 'index.html';
       }
     });
