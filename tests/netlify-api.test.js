@@ -286,9 +286,11 @@ test('production refuses account and verification requests without persistent co
   `;
   const env = {
     ...process.env,
-    NODE_ENV: 'production',
-    NETLIFY: 'true',
+    NODE_ENV: 'development',
+    NETLIFY: 'false',
     NETLIFY_DEV: 'false',
+    URL: 'https://karyamitra-preview.netlify.app',
+    SITE_ID: 'test-site-id',
     USE_IN_MEMORY: 'true',
     MONGODB_URI: '',
     CAPTCHA_SECRET: ''

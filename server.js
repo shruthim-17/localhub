@@ -9,8 +9,10 @@ require('dotenv').config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
+const isNetlifyRuntime = process.env.NETLIFY === 'true'
+  || Boolean(process.env.URL && process.env.SITE_ID);
 const isProductionDeployment = process.env.NODE_ENV === 'production'
-  || (process.env.NETLIFY === 'true' && process.env.NETLIFY_DEV !== 'true');
+  || (isNetlifyRuntime && process.env.NETLIFY_DEV !== 'true');
 
 app.use((req, res, next) => {
   if (!Buffer.isBuffer(req.body)) return next();
