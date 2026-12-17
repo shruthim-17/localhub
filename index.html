@@ -89,10 +89,10 @@
             <div class="input-group">
               <div class="label-with-hint">
                 <label for="password" id="passwordLabel">Password</label>
-                <span class="input-hint" id="passwordHint">(6 digits)</span>
+                <span class="input-hint" id="passwordHint">(min 6 chars)</span>
               </div>
               <div class="password-input-wrap">
-                <input id="password" type="password" placeholder="Enter 6-digit password" maxlength="20" required autocomplete="current-password" />
+                <input id="password" type="password" placeholder="Enter password (min 6 chars)" minlength="6" maxlength="40" required autocomplete="current-password" />
                 <button type="button" class="toggle-password-btn" id="togglePasswordBtn" aria-label="Toggle password visibility">👁️</button>
               </div>
             </div>
@@ -101,7 +101,7 @@
             <div id="confirmPasswordGroup" class="input-group hidden">
               <label for="confirmPassword">Confirm Password</label>
               <div class="password-input-wrap">
-                <input id="confirmPassword" type="password" placeholder="Re-enter 6-digit password" maxlength="20" autocomplete="new-password" />
+                <input id="confirmPassword" type="password" placeholder="Re-enter password" minlength="6" maxlength="40" autocomplete="new-password" />
                 <button type="button" class="toggle-password-btn" id="toggleConfirmPasswordBtn" aria-label="Toggle confirm password visibility">👁️</button>
               </div>
             </div>
@@ -131,19 +131,22 @@
 
             <div class="divider"><span>or continue with</span></div>
 
-            <!-- Social Buttons -->
+            <!-- Social Buttons (Future Implementation) -->
             <div class="social-buttons">
               <button type="button" class="social-btn google" id="googleLoginBtn">
                 <span class="social-icon">🌐</span>
                 <span class="social-label">Continue with Google</span>
+                <small style="margin-left:auto; font-size:0.7rem; padding:2px 7px; border-radius:999px; background:#eef2ff; color:#4f46e5; font-weight:700;">Coming Soon</small>
               </button>
               <button type="button" class="social-btn apple" id="appleLoginBtn">
                 <span class="social-icon">🍏</span>
                 <span class="social-label">Continue with Apple</span>
+                <small style="margin-left:auto; font-size:0.7rem; padding:2px 7px; border-radius:999px; background:#eef2ff; color:#4f46e5; font-weight:700;">Coming Soon</small>
               </button>
               <button type="button" class="social-btn whatsapp" id="whatsappLoginBtn">
                 <span class="social-icon">💬</span>
                 <span class="social-label">Continue with WhatsApp</span>
+                <small style="margin-left:auto; font-size:0.7rem; padding:2px 7px; border-radius:999px; background:#eef2ff; color:#4f46e5; font-weight:700;">Coming Soon</small>
               </button>
             </div>
 

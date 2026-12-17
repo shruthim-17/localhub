@@ -12,7 +12,10 @@ let translationPending = false;
 let translationBlockedUntil = Number(localStorage.getItem('karyamitraTranslationBlockedUntil') || 0);
 
 function getAppLanguage() {
-  return sessionStorage.getItem('karyamitraLanguage') || 'en-US';
+  return localStorage.getItem('karyamitraLanguage')
+    || sessionStorage.getItem('karyamitraLanguage')
+    || getCurrentUser().language
+    || 'en-US';
 }
 
 function getTranslationLanguage(language = getAppLanguage()) {
@@ -36,6 +39,7 @@ const voiceResponseTranslations = {
     'Opening profile.': 'ప్రొఫైల్‌ను తెరుస్తున్నాను.',
     'Opening home page.': 'హోమ్ పేజీని తెరుస్తున్నాను.',
     'Opening community.': 'కమ్యూనిటీని తెరుస్తున్నాను.',
+    'Opening login.': 'లాగిన్ పేజీని తెరుస్తున్నాను.',
     'Opening the search bar.': 'సెర్చ్ బార్‌ను తెరుస్తున్నాను.',
     'Opening the posting options.': 'పోస్టింగ్ ఎంపికలను తెరుస్తున్నాను.',
     'Opening location settings.': 'లొకేషన్ సెట్టింగ్‌లను తెరుస్తున్నాను.',
@@ -44,8 +48,31 @@ const voiceResponseTranslations = {
     'Applying now.': 'ఇప్పుడు దరఖాస్తు చేస్తున్నాను.',
     'Opening contact options.': 'సంప్రదింపు ఎంపికలను తెరుస్తున్నాను.',
     'Opening booking options.': 'బుకింగ్ ఎంపికలను తెరుస్తున్నాను.',
+    'Using your current location.': 'మీ ప్రస్తుత స్థానాన్ని ఉపయోగిస్తున్నాను.',
+    'Opening the reply form.': 'ప్రత్యుత్తరం ఫారమ్‌ను తెరుస్తున్నాను.',
+    'Marking this as helpful.': 'ఇది ఉపయోగకరంగా గుర్తిస్తున్నాను.',
     'Showing all categories.': 'అన్ని వర్గాలను చూపిస్తున్నాను.',
     'Updating your availability.': 'మీ అందుబాటును నవీకరిస్తున్నాను.',
+    'Signing you out.': 'మీ ఖాతా నుంచి సైన్ అవుట్ చేస్తున్నాను.',
+    'Showing the password.': 'పాస్‌వర్డ్‌ను చూపిస్తున్నాను.',
+    'Opening account creation.': 'ఖాతా సృష్టి పేజీని తెరుస్తున్నాను.',
+    'There is no search bar on this page.': 'ఈ పేజీలో శోధన పెట్టె లేదు.',
+    'Open a page with the Post button to create a listing.': 'జాబితాను సృష్టించడానికి పోస్ట్ బటన్ ఉన్న పేజీని తెరవండి.',
+    'Added your words to the current field.': 'మీరు చెప్పినదాన్ని ప్రస్తుత ఫీల్డ్‌లో చేర్చాను.',
+    'That action is not available on this page.': 'ఈ పేజీలో ఆ చర్య అందుబాటులో లేదు.',
+    'Voice recognition is already starting. Please try again.': 'వాయిస్ గుర్తింపు ఇప్పటికే ప్రారంభమవుతోంది. దయచేసి మళ్లీ ప్రయత్నించండి.',
+    'I could not start the microphone. Please allow microphone access and try again.': 'మైక్రోఫోన్‌ను ప్రారంభించలేకపోయాను. దయచేసి మైక్రోఫోన్ అనుమతించి మళ్లీ ప్రయత్నించండి.',
+    'Your service work profile has been removed.': 'మీ సేవా పని ప్రొఫైల్ తొలగించబడింది.',
+    'Booking request sent.': 'బుకింగ్ అభ్యర్థన పంపబడింది.',
+    'Your job was marked as fulfilled and archived.': 'మీ ఉద్యోగం పూర్తయినట్లు గుర్తించి ఆర్కైవ్ చేశాను.',
+    'Your job listing was deleted.': 'మీ ఉద్యోగ జాబితా తొలగించబడింది.',
+    'Your application was submitted.': 'మీ దరఖాస్తు సమర్పించబడింది.',
+    'Your community post was deleted.': 'మీ కమ్యూనిటీ పోస్ట్ తొలగించబడింది.',
+    'Your reply was posted.': 'మీ ప్రత్యుత్తరం పోస్ట్ చేయబడింది.',
+    'Your job post was accepted and published.': 'మీ ఉద్యోగ పోస్ట్ ఆమోదించి ప్రచురించబడింది.',
+    'Your service post was accepted and published.': 'మీ సేవా పోస్ట్ ఆమోదించి ప్రచురించబడింది.',
+    'Your community post was accepted and published.': 'మీ కమ్యూనిటీ పోస్ట్ ఆమోదించి ప్రచురించబడింది.',
+    'Opening account and privacy settings.': 'ఖాతా మరియు గోప్యతా సెట్టింగ్‌లను తెరుస్తున్నాను.',
     'Voice assistant': 'వాయిస్ అసిస్టెంట్',
     'Listening...': 'వింటున్నాను...',
     'Please say a command, such as “find an electrician”.': 'దయచేసి ఒక ఆదేశం చెప్పండి. ఉదాహరణకు, ఎలక్ట్రీషియన్‌ను వెతకండి అని చెప్పండి.',
@@ -56,7 +83,9 @@ const voiceResponseTranslations = {
     'Voice recognition failed. Please check microphone access and try again.': 'వాయిస్ గుర్తింపు విఫలమైంది. మైక్రోఫోన్ అనుమతిని తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.',
     'Voice responses are now on.': 'వాయిస్ స్పందనలు ఇప్పుడు ఆన్‌లో ఉన్నాయి.',
     'Voice responses are now off.': 'వాయిస్ స్పందనలు ఇప్పుడు ఆఫ్‌లో ఉన్నాయి.',
-    'A Telugu speech voice is not installed in this browser.': 'ఈ బ్రౌజర్‌లో తెలుగు వాయిస్ ఇన్‌స్టాల్ కాలేదు. Windows సెట్టింగ్స్‌లో తెలుగు స్పీచ్ వాయిస్‌ను ఇన్‌స్టాల్ చేసి మళ్లీ ప్రయత్నించండి.'
+    'Language updated.': 'భాష నవీకరించబడింది.',
+    'No Telugu speech voice is available. Install a Telugu text-to-speech voice in your device settings, then restart your browser.': 'తెలుగు వాయిస్ అందుబాటులో లేదు. మీ పరికర సెట్టింగ్‌లలో తెలుగు టెక్స్ట్-టు-స్పీచ్ వాయిస్‌ను ఇన్‌స్టాల్ చేసి, బ్రౌజర్‌ను మళ్లీ ప్రారంభించండి.',
+    'Speech could not be played. Check that voice responses are enabled and that your browser supports this language.': 'వాయిస్ వినిపించలేదు. వాయిస్ స్పందనలు ఆన్‌లో ఉన్నాయో, మీ బ్రౌజర్ ఈ భాషకు మద్దతు ఇస్తుందో తనిఖీ చేయండి.'
   },
   hi: {
     'Opening the platform.': 'प्लेटफ़ॉर्म खोल रहा हूँ।',
@@ -73,6 +102,7 @@ const voiceResponseTranslations = {
     'Opening profile.': 'प्रोफ़ाइल खोल रहा हूँ।',
     'Opening home page.': 'होम पेज खोल रहा हूँ।',
     'Opening community.': 'कम्युनिटी खोल रहा हूँ।',
+    'Opening login.': 'लॉगिन पेज खोल रहा हूँ।',
     'Opening the search bar.': 'सर्च बार खोल रहा हूँ।',
     'Opening the posting options.': 'पोस्ट करने के विकल्प खोल रहा हूँ।',
     'Opening location settings.': 'लोकेशन सेटिंग्स खोल रहा हूँ।',
@@ -93,7 +123,9 @@ const voiceResponseTranslations = {
     'Opening surveys.': 'சேவைப் பக்கத்தைத் திறக்கிறேன்.',
     'Opening work.': 'வேலைப் பக்கத்தைத் திறக்கிறேன்.',
     'Opening profile.': 'சுயவிவரத்தைத் திறக்கிறேன்.',
+    'Opening community.': 'சமூகத்தைத் திறக்கிறேன்.',
     'Opening home page.': 'முகப்புப் பக்கத்தைத் திறக்கிறேன்.',
+    'Opening login.': 'உள்நுழைவு பக்கத்தைத் திறக்கிறேன்.',
     'Opening service page.': 'சேவைப் பக்கத்தைத் திறக்கிறேன்.',
     'Opening the search bar.': 'தேடல் பட்டியைத் திறக்கிறேன்.',
     'Opening the posting options.': 'பதிவு விருப்பங்களைத் திறக்கிறேன்.',
@@ -110,7 +142,9 @@ const voiceResponseTranslations = {
     'Opening surveys.': 'ಸೇವೆ ಪುಟ ತೆರೆಯುತ್ತಿದ್ದೇನೆ.',
     'Opening work.': 'ಕೆಲಸದ ಪುಟ ತೆರೆಯುತ್ತಿದ್ದೇನೆ.',
     'Opening profile.': 'ಪ್ರೊಫೈಲ್ ತೆರೆಯುತ್ತಿದ್ದೇನೆ.',
+    'Opening community.': 'ಸಮುದಾಯವನ್ನು ತೆರೆಯುತ್ತಿದ್ದೇನೆ.',
     'Opening home page.': 'ಹೋಮ್ ಪುಟ ತೆರೆಯುತ್ತಿದ್ದೇನೆ.',
+    'Opening login.': 'ಲಾಗಿನ್ ಪುಟ ತೆರೆಯುತ್ತಿದ್ದೇನೆ.',
     'Opening service page.': 'ಸೇವೆ ಪುಟ ತೆರೆಯುತ್ತಿದ್ದೇನೆ.',
     'Opening the search bar.': 'ಹುಡುಕಾಟ ಪಟ್ಟಿಯನ್ನು ತೆರೆಯುತ್ತಿದ್ದೇನೆ.',
     'Opening the posting options.': 'ಪೋಸ್ಟ್ ಆಯ್ಕೆಗಳನ್ನು ತೆರೆಯುತ್ತಿದ್ದೇನೆ.',
@@ -121,6 +155,7 @@ const voiceResponseTranslations = {
 
 const canonicalActionMessages = {
   homepage: 'Opening homepage.',
+  login: 'Opening login.',
   services: 'Opening services.',
   work: 'Opening work.',
   post: 'Opening post.',
@@ -129,23 +164,198 @@ const canonicalActionMessages = {
   platform: 'Opening platform.'
 };
 
+const builtInActionTranslations = {
+  ur: {
+    'Opening home.': 'ہوم کھول رہا ہوں۔',
+    'Opening homepage.': 'ہوم پیج کھول رہا ہوں۔',
+    'Opening services.': 'سروسز کھول رہا ہوں۔',
+    'Opening work.': 'کام کا صفحہ کھول رہا ہوں۔',
+    'Opening post.': 'پوسٹ کھول رہا ہوں۔',
+    'Opening community.': 'کمیونٹی کھول رہا ہوں۔',
+    'Opening profile.': 'پروفائل کھول رہا ہوں۔',
+    'Opening platform.': 'پلیٹ فارم کھول رہا ہوں۔',
+    'Opening login.': 'لاگ اِن صفحہ کھول رہا ہوں۔',
+    'Going back.': 'واپس جا رہا ہوں۔'
+  },
+  bn: {
+    'Opening home.': 'হোম খুলছি।',
+    'Opening homepage.': 'হোম পেজ খুলছি।',
+    'Opening services.': 'সেবাগুলি খুলছি।',
+    'Opening work.': 'কাজের পেজ খুলছি।',
+    'Opening post.': 'পোস্ট খুলছি।',
+    'Opening community.': 'কমিউনিটি খুলছি।',
+    'Opening profile.': 'প্রোফাইল খুলছি।',
+    'Opening platform.': 'প্ল্যাটফর্ম খুলছি।',
+    'Opening login.': 'লগইন পেজ খুলছি।',
+    'Going back.': 'পিছনে যাচ্ছি।'
+  },
+  mr: {
+    'Opening home.': 'होम उघडत आहे.',
+    'Opening homepage.': 'होम पेज उघडत आहे.',
+    'Opening services.': 'सेवा उघडत आहे.',
+    'Opening work.': 'कामाचे पेज उघडत आहे.',
+    'Opening post.': 'पोस्ट उघडत आहे.',
+    'Opening community.': 'कम्युनिटी उघडत आहे.',
+    'Opening profile.': 'प्रोफाइल उघडत आहे.',
+    'Opening platform.': 'प्लॅटफॉर्म उघडत आहे.',
+    'Opening login.': 'लॉगिन पेज उघडत आहे.',
+    'Going back.': 'मागे जात आहे.'
+  },
+  gu: {
+    'Opening home.': 'હોમ ખોલી રહ્યો છું.',
+    'Opening homepage.': 'હોમ પેજ ખોલી રહ્યો છું.',
+    'Opening services.': 'સેવાઓ ખોલી રહ્યો છું.',
+    'Opening work.': 'કામનું પેજ ખોલી રહ્યો છું.',
+    'Opening post.': 'પોસ્ટ ખોલી રહ્યો છું.',
+    'Opening community.': 'સમુદાય ખોલી રહ્યો છું.',
+    'Opening profile.': 'પ્રોફાઇલ ખોલી રહ્યો છું.',
+    'Opening platform.': 'પ્લેટફોર્મ ખોલી રહ્યો છું.',
+    'Opening login.': 'લૉગિન પેજ ખોલી રહ્યો છું.',
+    'Going back.': 'પાછળ જઈ રહ્યો છું.'
+  },
+  ml: {
+    'Opening home.': 'ഹോം തുറക്കുന്നു.',
+    'Opening homepage.': 'ഹോം പേജ് തുറക്കുന്നു.',
+    'Opening services.': 'സേവനങ്ങൾ തുറക്കുന്നു.',
+    'Opening work.': 'ജോലി പേജ് തുറക്കുന്നു.',
+    'Opening post.': 'പോസ്റ്റ് തുറക്കുന്നു.',
+    'Opening community.': 'കമ്മ്യൂണിറ്റി തുറക്കുന്നു.',
+    'Opening profile.': 'പ്രൊഫൈൽ തുറക്കുന്നു.',
+    'Opening platform.': 'പ്ലാറ്റ്ഫോം തുറക്കുന്നു.',
+    'Opening login.': 'ലോഗിൻ പേജ് തുറക്കുന്നു.',
+    'Going back.': 'തിരികെ പോകുന്നു.'
+  },
+  pa: {
+    'Opening home.': 'ਹੋਮ ਖੋਲ੍ਹ ਰਿਹਾ ਹਾਂ।',
+    'Opening homepage.': 'ਹੋਮ ਪੇਜ ਖੋਲ੍ਹ ਰਿਹਾ ਹਾਂ।',
+    'Opening services.': 'ਸੇਵਾਵਾਂ ਖੋਲ੍ਹ ਰਿਹਾ ਹਾਂ।',
+    'Opening work.': 'ਕੰਮ ਦਾ ਪੰਨਾ ਖੋਲ੍ਹ ਰਿਹਾ ਹਾਂ।',
+    'Opening post.': 'ਪੋਸਟ ਖੋਲ੍ਹ ਰਿਹਾ ਹਾਂ।',
+    'Opening community.': 'ਕਮਿਊਨਿਟੀ ਖੋਲ੍ਹ ਰਿਹਾ ਹਾਂ।',
+    'Opening profile.': 'ਪ੍ਰੋਫ਼ਾਈਲ ਖੋਲ੍ਹ ਰਿਹਾ ਹਾਂ।',
+    'Opening platform.': 'ਪਲੇਟਫਾਰਮ ਖੋਲ੍ਹ ਰਿਹਾ ਹਾਂ।',
+    'Opening login.': 'ਲੌਗਇਨ ਪੰਨਾ ਖੋਲ੍ਹ ਰਿਹਾ ਹਾਂ।',
+    'Going back.': 'ਪਿੱਛੇ ਜਾ ਰਿਹਾ ਹਾਂ।'
+  },
+  ar: {
+    'Opening home.': 'أفتح الصفحة الرئيسية.',
+    'Opening homepage.': 'أفتح الصفحة الرئيسية.',
+    'Opening services.': 'أفتح الخدمات.',
+    'Opening work.': 'أفتح صفحة العمل.',
+    'Opening post.': 'أفتح المنشور.',
+    'Opening community.': 'أفتح المجتمع.',
+    'Opening profile.': 'أفتح الملف الشخصي.',
+    'Opening platform.': 'أفتح المنصة.',
+    'Opening login.': 'أفتح صفحة تسجيل الدخول.',
+    'Going back.': 'أعود إلى الصفحة السابقة.'
+  },
+  es: {
+    'Opening home.': 'Abriendo el inicio.',
+    'Opening homepage.': 'Abriendo la página de inicio.',
+    'Opening services.': 'Abriendo los servicios.',
+    'Opening work.': 'Abriendo la página de empleo.',
+    'Opening post.': 'Abriendo la publicación.',
+    'Opening community.': 'Abriendo la comunidad.',
+    'Opening profile.': 'Abriendo el perfil.',
+    'Opening platform.': 'Abriendo la plataforma.',
+    'Opening login.': 'Abriendo el inicio de sesión.',
+    'Going back.': 'Volviendo.'
+  },
+  fr: {
+    'Opening home.': 'Ouverture de l’accueil.',
+    'Opening homepage.': 'Ouverture de la page d’accueil.',
+    'Opening services.': 'Ouverture des services.',
+    'Opening work.': 'Ouverture de la page des emplois.',
+    'Opening post.': 'Ouverture de la publication.',
+    'Opening community.': 'Ouverture de la communauté.',
+    'Opening profile.': 'Ouverture du profil.',
+    'Opening platform.': 'Ouverture de la plateforme.',
+    'Opening login.': 'Ouverture de la page de connexion.',
+    'Going back.': 'Retour à la page précédente.'
+  },
+  de: {
+    'Opening home.': 'Startseite wird geöffnet.',
+    'Opening homepage.': 'Startseite wird geöffnet.',
+    'Opening services.': 'Dienste werden geöffnet.',
+    'Opening work.': 'Arbeitsseite wird geöffnet.',
+    'Opening post.': 'Beitrag wird geöffnet.',
+    'Opening community.': 'Community wird geöffnet.',
+    'Opening profile.': 'Profil wird geöffnet.',
+    'Opening platform.': 'Plattform wird geöffnet.',
+    'Opening login.': 'Anmeldeseite wird geöffnet.',
+    'Going back.': 'Zurück zur vorherigen Seite.'
+  },
+  pt: {
+    'Opening home.': 'Abrindo o início.',
+    'Opening homepage.': 'Abrindo a página inicial.',
+    'Opening services.': 'Abrindo os serviços.',
+    'Opening work.': 'Abrindo a página de trabalho.',
+    'Opening post.': 'Abrindo a publicação.',
+    'Opening community.': 'Abrindo a comunidade.',
+    'Opening profile.': 'Abrindo o perfil.',
+    'Opening platform.': 'Abrindo a plataforma.',
+    'Opening login.': 'Abrindo a página de login.',
+    'Going back.': 'Voltando à página anterior.'
+  },
+  zh: {
+    'Opening home.': '正在打开首页。',
+    'Opening homepage.': '正在打开主页。',
+    'Opening services.': '正在打开服务。',
+    'Opening work.': '正在打开工作页面。',
+    'Opening post.': '正在打开帖子。',
+    'Opening community.': '正在打开社区。',
+    'Opening profile.': '正在打开个人资料。',
+    'Opening platform.': '正在打开平台。',
+    'Opening login.': '正在打开登录页面。',
+    'Going back.': '正在返回上一页。'
+  },
+  ja: {
+    'Opening home.': 'ホームを開きます。',
+    'Opening homepage.': 'ホームページを開きます。',
+    'Opening services.': 'サービスを開きます。',
+    'Opening work.': '仕事のページを開きます。',
+    'Opening post.': '投稿を開きます。',
+    'Opening community.': 'コミュニティを開きます。',
+    'Opening profile.': 'プロフィールを開きます。',
+    'Opening platform.': 'プラットフォームを開きます。',
+    'Opening login.': 'ログインページを開きます。',
+    'Going back.': '前のページに戻ります。'
+  },
+  ko: {
+    'Opening home.': '홈을 엽니다.',
+    'Opening homepage.': '홈페이지를 엽니다.',
+    'Opening services.': '서비스를 엽니다.',
+    'Opening work.': '일자리 페이지를 엽니다.',
+    'Opening post.': '게시물을 엽니다.',
+    'Opening community.': '커뮤니티를 엽니다.',
+    'Opening profile.': '프로필을 엽니다.',
+    'Opening platform.': '플랫폼을 엽니다.',
+    'Opening login.': '로그인 페이지를 엽니다.',
+    'Going back.': '이전 페이지로 돌아갑니다.'
+  },
+  ru: {
+    'Opening home.': 'Открываю главную страницу.',
+    'Opening homepage.': 'Открываю главную страницу.',
+    'Opening services.': 'Открываю раздел услуг.',
+    'Opening work.': 'Открываю страницу работы.',
+    'Opening post.': 'Открываю публикацию.',
+    'Opening community.': 'Открываю сообщество.',
+    'Opening profile.': 'Открываю профиль.',
+    'Opening platform.': 'Открываю платформу.',
+    'Opening login.': 'Открываю страницу входа.',
+    'Going back.': 'Возвращаюсь на предыдущую страницу.'
+  }
+};
+
 function getLocalizedVoiceMessage(message) {
-  return (voiceResponseTranslations[getTranslationLanguage()] || {})[message] || message;
+  const language = getTranslationLanguage();
+  return (voiceResponseTranslations[language] || {})[message]
+    || (builtInActionTranslations[language] || {})[message]
+    || message;
 }
 
 function getPageActionMessage(action) {
   return canonicalActionMessages[action] || 'Opening ' + action + '.';
-}
-
-const voiceAssistantLabels = {
-  te: { assistant: 'వాయిస్ అసిస్టెంట్', listening: 'వింటున్నాను...' },
-  hi: { assistant: 'वॉइस असिस्टेंट', listening: 'सुन रहा हूँ...' },
-  ta: { assistant: 'குரல் உதவியாளர்', listening: 'கேட்கிறேன்...' },
-  kn: { assistant: 'ಧ್ವನಿ ಸಹಾಯಕ', listening: 'ಕೇಳುತ್ತಿದ್ದೇನೆ...' }
-};
-
-function getVoiceAssistantLabel(name) {
-  return (voiceAssistantLabels[getTranslationLanguage()] || {})[name] || name;
 }
 
 function rememberOriginalText(element, attribute) {
@@ -236,12 +446,17 @@ function setupLanguageSupport() {
   const select = document.getElementById('appLanguageSelect');
   if (select) {
     select.value = getAppLanguage();
-    select.addEventListener('change', () => {
-      sessionStorage.setItem('karyamitraLanguage', select.value);
+    select.addEventListener('change', async () => {
+      localStorage.setItem('karyamitraLanguage', select.value);
       document.documentElement.lang = select.value;
-      const status = document.getElementById('languageStatus');
-      if (status) status.textContent = 'Language updated. Reloading the app...';
-      announceVoiceAction('Language updated.').finally(() => window.location.reload());
+      const status = document.getElementById('profilePreferencesStatus');
+      if (status) status.textContent = 'Saving language preference...';
+      const result = await saveProfileUpdates({ language: select.value });
+      if (status) status.textContent = result && result.success
+        ? 'Language preference saved.'
+        : (result && result.error) || 'Language saved on this device, but could not sync to your profile.';
+      translatePage();
+      announceVoiceAction('Language updated.');
     });
   }
   translatePage();
@@ -261,10 +476,42 @@ function getCurrentUser() {
   return {};
 }
 
+function storeCurrentUser(user) {
+  localStorage.setItem('karyamitraUser', JSON.stringify(user));
+  localStorage.setItem('karyamitraLanguage', user.language || 'en-US');
+  localStorage.setItem('karyamitraVoiceResponses', user.voiceEnabled === false ? 'off' : 'on');
+}
+
+function getVoiceResponsesEnabled() {
+  const saved = localStorage.getItem('karyamitraVoiceResponses');
+  return saved === null ? getCurrentUser().voiceEnabled !== false : saved !== 'off';
+}
+
+function escapeHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  }[character]));
+}
+
+async function saveProfileUpdates(updates) {
+  const user = getCurrentUser();
+  if (!user.email) return { success: false, error: 'Sign in to sync profile preferences.' };
+  const result = await fetchJson('/user/profile', {
+    method: 'PATCH',
+    body: JSON.stringify({ email: user.email, ...updates })
+  });
+  if (result && result.success) localStorage.setItem('karyamitraUser', JSON.stringify(result.user));
+  return result || { success: false, error: 'Profile update could not be saved.' };
+}
+
 function getSelectedCity() {
   const location = localStorage.getItem('karyamitraLocation') || '';
   const parts = location.split(',').map(part => part.trim()).filter(Boolean);
-  return parts.length > 1 ? parts[parts.length - 1] : (parts[0] || 'Hyderabad');
+  return parts[0] || 'Hyderabad';
 }
 
 function withCity(endpoint) {
@@ -276,11 +523,9 @@ function withCity(endpoint) {
 function isItemOwned(item) {
   const user = getCurrentUser();
   if (!item) return false;
-  if (item.ownerPhone && user.phone && item.ownerPhone.replace(/\s+/g, '') === user.phone.replace(/\s+/g, '')) return true;
-  if (item.phone && user.phone && item.phone.replace(/\s+/g, '') === user.phone.replace(/\s+/g, '')) return true;
+  const normalizePhone = phone => String(phone || '').replace(/[\s()-]/g, '');
   if (item.ownerEmail && user.email && item.ownerEmail.toLowerCase() === user.email.toLowerCase()) return true;
-  if (item.contactName && user.name && item.contactName.trim().toLowerCase() === user.name.trim().toLowerCase()) return true;
-  if (item.providerName && user.name && item.providerName.trim().toLowerCase() === user.name.trim().toLowerCase()) return true;
+  if (user.phone && [item.ownerPhone, item.phone].some(phone => normalizePhone(phone) === normalizePhone(user.phone))) return true;
   return false;
 }
 
@@ -314,6 +559,17 @@ document.addEventListener('DOMContentLoaded', () => {
   setupInteractivePostModal();
   setupLiveSearch();
   setupVoiceAssistant();
+  const pendingVoiceAnnouncement = sessionStorage.getItem('karyamitraPendingVoiceAnnouncement');
+  if (pendingVoiceAnnouncement) {
+    sessionStorage.removeItem('karyamitraPendingVoiceAnnouncement');
+    announceVoiceAction(pendingVoiceAnnouncement);
+  } else {
+    const voiceNotice = sessionStorage.getItem('karyamitraVoiceNotice');
+    if (voiceNotice) {
+      sessionStorage.removeItem('karyamitraVoiceNotice');
+      updateVoiceAssistantStatus(voiceNotice);
+    }
+  }
   setupHelpSupport();
 
   // Page-specific initialization
@@ -323,7 +579,57 @@ document.addEventListener('DOMContentLoaded', () => {
   if (document.getElementById('workJobsGrid')) initWorkPage();
   if (document.getElementById('communityFeedList')) initCommunityPage();
   if (document.getElementById('profileName')) initProfilePage();
+  if (document.getElementById('statsTotalUsers')) loadPlatformStats();
+  startVisibleFeedRefresh();
 });
+
+async function loadPlatformStats() {
+  const data = await fetchJson('/stats');
+  if (!data || !data.success) return;
+  document.getElementById('statsTotalUsers').textContent = data.totalUsers;
+  document.getElementById('statsActiveJobs').textContent = data.activeJobs;
+  document.getElementById('statsActiveServices').textContent = data.activeServices;
+  document.getElementById('statsTotalPosts').textContent = data.totalPosts;
+  document.getElementById('statsAverageRating').textContent = data.avgRating === null
+    ? '—'
+    : Number(data.avgRating).toFixed(1) + '★';
+}
+
+function startVisibleFeedRefresh() {
+  const hasHomeFeed = Boolean(document.getElementById('homeJobsGrid'));
+  const hasServicesFeed = Boolean(document.getElementById('servicesListGrid'));
+  const hasWorkFeed = Boolean(document.getElementById('workJobsGrid'));
+  const hasCommunityFeed = Boolean(document.getElementById('communityFeedList'));
+  if (!hasHomeFeed && !hasServicesFeed && !hasWorkFeed && !hasCommunityFeed) return;
+
+  const refresh = () => {
+    if (document.hidden) return;
+    if (hasHomeFeed) {
+      const query = document.getElementById('globalSearchInput')?.value.trim();
+      if (query) triggerHomeSearch(query);
+      else initHomePage();
+    }
+    if (hasServicesFeed) {
+      const query = document.getElementById('serviceSearchInput')?.value.trim();
+      if (query) triggerServiceSearch(query);
+      else initServicesPage();
+    }
+    if (hasWorkFeed) {
+      const query = document.getElementById('workSearchInput')?.value.trim();
+      if (query) triggerWorkSearch(query);
+      else initWorkPage();
+    }
+    if (hasCommunityFeed) {
+      const query = document.getElementById('communitySearchInput')?.value.trim();
+      if (query) triggerCommunitySearch(query);
+      else initCommunityPage();
+    }
+  };
+  window.setInterval(refresh, 15000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) refresh();
+  });
+}
 
 function setupActionVoiceFeedback() {
   const pageNames = {
@@ -540,7 +846,7 @@ function initAuthPage() {
       const password = passInput.value.trim();
 
       if (password.length < 6) {
-        showAuthStatus('Password must be at least 6 digits/characters.');
+        showAuthStatus('Password must be at least 6 characters.');
         return;
       }
 
@@ -570,12 +876,14 @@ function initAuthPage() {
         submitBtn.textContent = 'Create My Account';
 
         if (res && res.success) {
-          localStorage.setItem('karyamitraUser', JSON.stringify({
+          storeCurrentUser(res.user || {
             name: fullName,
             email: email,
             phone: '',
-            location: ''
-          }));
+            location: '',
+            language: 'en-US',
+            voiceEnabled: true
+          });
           window.location.href = 'details.html';
         } else {
           const errorMessage = (res && res.error) || 'Registration failed. Please try again.';
@@ -601,12 +909,14 @@ function initAuthPage() {
         submitBtn.textContent = 'Login to KaryaMitra';
 
         if (res && res.success) {
-          localStorage.setItem('karyamitraUser', JSON.stringify({
+          storeCurrentUser({
             name: (res.user && res.user.name) || '',
             email: (res.user && res.user.email) || email,
             phone: (res.user && res.user.phone) || '',
-            location: (res.user && res.user.location) || ''
-          }));
+            location: (res.user && res.user.location) || '',
+            language: (res.user && res.user.language) || 'en-US',
+            voiceEnabled: !res.user || res.user.voiceEnabled !== false
+          });
           window.location.href = 'details.html';
         } else {
           const errorMessage = (res && res.error) || 'Login failed. Please check your details and try again.';
@@ -843,7 +1153,6 @@ function setupLiveSearch() {
 // Uses the browser Speech Recognition API and existing UI actions.
 // ========================================================
 let activeVoiceRecognition = null;
-let voiceAssistantStatusTimer = null;
 let speechQueue = Promise.resolve();
 
 function getSpeechRecognitionConstructor() {
@@ -856,12 +1165,8 @@ function setupVoiceAssistant() {
   assistant.className = 'voice-assistant';
   assistant.innerHTML = `
     <button class="voice-assistant-btn" id="voiceAssistantBtn" type="button" aria-label="Start voice assistant" title="Voice assistant">🎙️</button>
-    <div class="voice-assistant-panel" id="voiceAssistantPanel" role="status" aria-live="polite">
-      <strong id="voiceAssistantTitle">Voice assistant</strong>
-      <span id="voiceAssistantStatus">Say “go to services” or “search plumber”.</span>
-    </div>`;
+    <span class="voice-assistant-status" id="voiceAssistantStatus" role="status" aria-live="polite"></span>`;
   document.body.appendChild(assistant);
-  updateVoiceAssistantStatus(getLocalizedVoiceMessage('Please say a command, such as “find an electrician”.'), false, false);
 
   const button = document.getElementById('voiceAssistantBtn');
   if (!Recognition) {
@@ -874,19 +1179,11 @@ function setupVoiceAssistant() {
   button.addEventListener('click', () => startVoiceRecognition(button));
 }
 
-function updateVoiceAssistantStatus(message, isListening = false, showPanel = true) {
-  const panel = document.getElementById('voiceAssistantPanel');
+function updateVoiceAssistantStatus(message, isListening = false) {
   const status = document.getElementById('voiceAssistantStatus');
-  const title = document.getElementById('voiceAssistantTitle');
-  if (!panel || !status || !title) return;
-  clearTimeout(voiceAssistantStatusTimer);
-  panel.classList.toggle('visible', showPanel || isListening);
-  panel.classList.toggle('listening', isListening);
-  title.textContent = isListening ? getVoiceAssistantLabel('listening') : getVoiceAssistantLabel('assistant');
-  status.textContent = message;
-  if (!isListening && showPanel) {
-    voiceAssistantStatusTimer = setTimeout(() => panel.classList.remove('visible'), 6500);
-  }
+  const button = document.getElementById('voiceAssistantBtn');
+  if (status) status.textContent = message;
+  if (button) button.classList.toggle('is-listening', isListening);
 }
 
 function waitForSpeechVoices() {
@@ -921,45 +1218,52 @@ function getFemaleVoice(voices, language, languagePrefix) {
     || voices.find(voice => voiceMatchesLanguage(voice, language, languagePrefix));
 }
 
-function hasLanguageVoice(voices, language, languagePrefix) {
-  return voices.some(voice => voiceMatchesLanguage(voice, language, languagePrefix));
-}
-
 async function speakVoiceAssistant(message, translatedMessage = '') {
-  if (localStorage.getItem('karyamitraVoiceResponses') === 'off' || !('speechSynthesis' in window)) return;
+  if (!getVoiceResponsesEnabled()) return;
+  if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance !== 'function') {
+    console.warn('Voice announcements are unavailable in this browser.');
+    return;
+  }
   const spokenMessage = translatedMessage || getLocalizedVoiceMessage(message);
   const language = getAppLanguage();
   const languagePrefix = getTranslationLanguage(language);
   speechQueue = speechQueue.then(async () => {
     const voices = await waitForSpeechVoices();
     return new Promise(resolve => {
-    const utterance = new SpeechSynthesisUtterance(spokenMessage);
-    utterance.lang = language;
-    const femaleVoice = getFemaleVoice(voices, language, languagePrefix);
-    if (languagePrefix === 'te' && !femaleVoice) {
-      const missingVoiceMessage = getLocalizedVoiceMessage('A Telugu speech voice is not installed in this browser.');
-      updateVoiceAssistantStatus(missingVoiceMessage);
-      resolve();
-      return;
-    }
-    if (femaleVoice) utterance.voice = femaleVoice;
-    if (!hasLanguageVoice(voices, language, languagePrefix)) {
+      const finishSpeech = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      let settled = false;
+      const femaleVoice = getFemaleVoice(voices, language, languagePrefix);
+      if (languagePrefix === 'te' && !femaleVoice) {
+        console.warn('No Telugu speech voice is installed; trying the browser default voice.');
+      }
+      const utterance = new SpeechSynthesisUtterance(spokenMessage);
       utterance.lang = language;
-    }
-    utterance.rate = 0.9;
-    utterance.pitch = 1.12;
-    utterance.volume = 1;
-    let settled = false;
-    const finishSpeech = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
-    utterance.onend = finishSpeech;
-    utterance.onerror = finishSpeech;
-    window.speechSynthesis.speak(utterance);
-    setTimeout(finishSpeech, Math.max(5000, spokenMessage.length * 95));
+      if (femaleVoice) utterance.voice = femaleVoice;
+      utterance.rate = 0.9;
+      utterance.pitch = 1.12;
+      utterance.volume = 1;
+      utterance.onend = finishSpeech;
+      utterance.onerror = () => {
+        const notice = getLocalizedVoiceMessage('Speech could not be played. Check that voice responses are enabled and that your browser supports this language.');
+        updateVoiceAssistantStatus(notice);
+        sessionStorage.setItem('karyamitraVoiceNotice', notice);
+        console.error(notice);
+        finishSpeech();
+      };
+      try {
+        window.speechSynthesis.speak(utterance);
+      } catch (error) {
+        console.error('Unable to play voice announcement:', error);
+        finishSpeech();
+      }
+      setTimeout(finishSpeech, Math.max(5000, spokenMessage.length * 95));
     });
+  }).catch(error => {
+    console.error('Voice announcement failed:', error);
   });
   return speechQueue;
 }
@@ -969,7 +1273,7 @@ async function announceVoiceAction(message) {
   if (localizedMessage === message && getTranslationLanguage() !== 'en') {
     localizedMessage = await translateText(message);
   }
-  updateVoiceAssistantStatus(localizedMessage, false, false);
+  updateVoiceAssistantStatus(localizedMessage);
   return speakVoiceAssistant(message, localizedMessage);
 }
 
@@ -1297,11 +1601,12 @@ async function initServicesPage() {
     }
   }
 
-  if (toggleBtn) {
+  if (toggleBtn && !toggleBtn.dataset.listenerAttached) {
     toggleBtn.addEventListener('click', () => {
       showAllCategories = !showAllCategories;
       renderCategories();
     });
+    toggleBtn.dataset.listenerAttached = 'true';
   }
 
   renderCategories();
@@ -1359,21 +1664,22 @@ function createServiceProviderCard(serv) {
   const card = document.createElement('div');
   card.className = 'provider-card';
   const owned = isItemOwned(serv);
+  const ratingLabel = typeof serv.rating === 'number' ? serv.rating.toFixed(1) : 'Not rated';
   
   card.innerHTML = `
     <div>
       <div class="provider-top">
-        <span class="provider-category-badge">${serv.icon || '🛠️'} ${serv.category || 'Service'}</span>
+        <span class="provider-category-badge">${escapeHtml(serv.icon || '🛠️')} ${escapeHtml(serv.category || 'Service')}</span>
         ${owned ? '<span class="owner-pill">👑 YOUR WORK PROFILE</span>' : ''}
-        <span class="provider-price">${serv.price || '₹299 Base'}</span>
+        <span class="provider-price">${escapeHtml(serv.price || 'Price not specified')}</span>
       </div>
-      <h3 style="font-size: 1.15rem; font-weight: 800; color: var(--text-main); margin: 0.5rem 0 0.25rem;">${serv.title}</h3>
-      <p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.45; margin: 0 0 0.5rem;">${serv.description || ''}</p>
-      <p style="font-size: 0.76rem; color: var(--text-light); margin: 0 0 0.5rem;">Posted ${formatActivityTime(serv.createdAt)}</p>
+      <h3 style="font-size: 1.15rem; font-weight: 800; color: var(--text-main); margin: 0.5rem 0 0.25rem;">${escapeHtml(serv.title)}</h3>
+      <p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.45; margin: 0 0 0.5rem;">${escapeHtml(serv.description)}</p>
+      <p style="font-size: 0.76rem; color: var(--text-light); margin: 0 0 0.5rem;">Posted ${escapeHtml(formatActivityTime(serv.createdAt))}</p>
       <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem;">
-        <span class="contact-phone-chip">📞 ${serv.phone || '+91 98765 43210'}</span>
-        <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${serv.providerName || 'Verified Pro'}</span>
-        <span style="font-size: 0.82rem; color: #d97706; font-weight: 700;">⭐ ${serv.rating || 5.0}</span>
+        ${serv.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(serv.phone)}</span>` : ''}
+        <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(serv.providerName || 'Service provider')}</span>
+        <span style="font-size: 0.82rem; color: #d97706; font-weight: 700;">⭐ ${ratingLabel}</span>
       </div>
     </div>
     <div style="display: flex; gap: 0.6rem; margin-top: 0.4rem; flex-wrap: wrap;">
@@ -1405,11 +1711,20 @@ function createServiceProviderCard(serv) {
   } else {
     card.querySelector('.call-pro-btn').addEventListener('click', () => {
       announceVoiceAction('Opening contact options.');
-      alert('📞 Calling ' + (serv.providerName || 'Pro') + ' at ' + (serv.phone || '+91 98765 43210') + '...');
+      alert(serv.phone
+        ? '📞 Calling ' + (serv.providerName || 'Pro') + ' at ' + serv.phone + '...'
+        : 'No contact phone was provided for this service.');
     });
-    card.querySelector('.book-pro-btn').addEventListener('click', () => {
+    card.querySelector('.book-pro-btn').addEventListener('click', async () => {
+      const user = getCurrentUser();
+      if (!user.email) return alert('Sign in before booking a service.');
+      const result = await fetchJson('/bookings', {
+        method: 'POST',
+        body: JSON.stringify({ serviceId: serv.id, email: user.email })
+      });
+      if (!result || !result.success) return alert((result && result.error) || 'Your booking request could not be saved.');
       announceVoiceAction('Booking request sent.');
-      alert('⚡ Booking request sent to ' + (serv.providerName || 'Pro') + ' for "' + serv.title + '". They will call you at your registered phone within 10 minutes!');
+      alert('⚡ Booking request sent to ' + (serv.providerName || 'Pro') + ' for "' + serv.title + '".');
       openFeedbackDialog(serv, 'service', serv.title);
     });
   }
@@ -1425,7 +1740,7 @@ async function initWorkPage() {
   const countBadge = document.getElementById('jobsCountBadge');
   const toggle = document.getElementById('workerToggleBtn');
 
-  if (toggle) {
+  if (toggle && !toggle.dataset.listenerAttached) {
     toggle.addEventListener('click', () => {
       toggle.classList.toggle('active');
       const isActive = toggle.classList.contains('active');
@@ -1433,6 +1748,7 @@ async function initWorkPage() {
         ? '🟢 Worker availability turned ON! Local employers can reach you directly.' 
         : '⚪ Worker availability turned OFF.');
     });
+    toggle.dataset.listenerAttached = 'true';
   }
 
   if (!grid) return;
@@ -1495,21 +1811,21 @@ function createJobCard(job) {
     <div>
       <div class="job-card-header">
         <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-          <h3>${job.title}</h3>
+          <h3>${escapeHtml(job.title)}</h3>
           ${owned ? '<span class="owner-pill">👑 POSTED BY YOU</span>' : ''}
         </div>
-        <span class="job-salary-tag">${job.salary || 'Competitive Pay'}</span>
+        <span class="job-salary-tag">${escapeHtml(job.salary || 'Pay not specified')}</span>
       </div>
       <p class="job-card-sub" style="margin-top: 0.35rem;">
-        📍 ${job.location || job.distance || 'Near you'} • ⏱️ ${job.timing || 'Immediate'}
+        📍 ${escapeHtml(job.location || 'Location not specified')} • ⏱️ ${escapeHtml(job.timing || 'Timing not specified')}
       </p>
       <p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.45; margin: 0.4rem 0;">
-        ${job.description || 'Hiring nearby with direct payouts.'}
+        ${escapeHtml(job.description)}
       </p>
-      <p style="font-size: 0.76rem; color: var(--text-light); margin: 0 0 0.5rem;">Posted ${formatActivityTime(job.createdAt)}</p>
+      <p style="font-size: 0.76rem; color: var(--text-light); margin: 0 0 0.5rem;">Posted ${escapeHtml(formatActivityTime(job.createdAt))}</p>
       <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem;">
-        <span class="contact-phone-chip">📞 ${job.phone || '+91 98765 43210'}</span>
-        <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${job.contactName || 'Employer'}</span>
+        ${job.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(job.phone)}</span>` : ''}
+        <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(job.contactName || 'Employer')}</span>
       </div>
     </div>
     <div class="job-card-actions" style="flex-wrap: wrap;">
@@ -1562,14 +1878,23 @@ function createJobCard(job) {
       });
     }
   } else {
-    card.querySelector('.apply-btn').addEventListener('click', () => {
-        announceVoiceAction('Your application was submitted.');
-      alert('🎉 Application submitted for "' + job.title + '"! ' + (job.contactName || 'The employer') + ' has been notified and will contact you directly at your registered phone.');
+    card.querySelector('.apply-btn').addEventListener('click', async () => {
+      const user = getCurrentUser();
+      if (!user.email) return alert('Sign in before applying for a job.');
+      const result = await fetchJson('/applications', {
+        method: 'POST',
+        body: JSON.stringify({ jobId: job.id, email: user.email })
+      });
+      if (!result || !result.success) return alert((result && result.error) || 'Your application could not be saved.');
+      announceVoiceAction('Your application was submitted.');
+      alert('🎉 Application submitted for "' + job.title + '".');
       openFeedbackDialog(job, 'job', job.title);
     });
     card.querySelector('.call-employer-btn').addEventListener('click', () => {
-        announceVoiceAction('Opening contact options.');
-      alert('📞 Contacting ' + (job.contactName || 'Employer') + ' at ' + (job.phone || '+91 98765 43210') + ' for "' + job.title + '"');
+      announceVoiceAction('Opening contact options.');
+      alert(job.phone
+        ? '📞 Contacting ' + (job.contactName || 'Employer') + ' at ' + job.phone + ' for "' + job.title + '"'
+        : 'No contact phone was provided for this job.');
     });
   }
 
@@ -1636,33 +1961,55 @@ function createCommunityCard(p) {
   const card = document.createElement('div');
   card.className = 'post-card';
   const owned = isItemOwned(p);
-  const isEmergency = p.category && (p.category.includes('Emergency') || p.category.includes('Blood'));
+  const category = String(p.category || '');
+  const isEmergency = category.includes('Emergency') || category.includes('Blood');
+  const user = getCurrentUser();
+  const helpfulBy = Array.isArray(p.helpfulBy) ? p.helpfulBy : [];
+  const alreadyHelpful = Boolean(user.email && helpfulBy.includes(user.email.toLowerCase()));
+  const helpfulCount = Math.max(0, Number(p.helpfulCount) || 0);
   
   card.innerHTML = `
     <div class="post-header-row">
       <div style="display: flex; gap: 0.4rem; align-items: center;">
-        <span class="post-label ${isEmergency ? 'work-tag' : ''}">${p.category || 'COMMUNITY'}</span>
+        <span class="post-label ${isEmergency ? 'work-tag' : ''}">${escapeHtml(category || 'COMMUNITY')}</span>
         ${owned ? '<span class="owner-pill">👑 YOUR POST</span>' : ''}
       </div>
-      <span class="post-time">📍 ${p.location || 'Nearby'}</span>
+      <span class="post-time">📍 ${escapeHtml(p.location || 'Nearby')}</span>
     </div>
-    <h3 style="margin: 0.4rem 0 0.25rem;">${p.title}</h3>
-    <p>${p.detail || p.content || ''}</p>
-    <p style="font-size: 0.76rem; color: var(--text-light); margin: 0.35rem 0;">Posted ${formatActivityTime(p.createdAt)}</p>
+    <h3 style="margin: 0.4rem 0 0.25rem;">${escapeHtml(p.title)}</h3>
+    <p>${escapeHtml(p.detail || p.content || '')}</p>
+    <p style="font-size: 0.76rem; color: var(--text-light); margin: 0.35rem 0;">Posted ${escapeHtml(formatActivityTime(p.createdAt))}</p>
     <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.4rem 0;">
-      <span class="contact-phone-chip">📞 ${p.phone || '+91 98765 43210'}</span>
-      <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${p.contactName || 'Neighbor'}</span>
+      ${p.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(p.phone)}</span>` : ''}
+      <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(p.contactName || 'Neighbor')}</span>
     </div>
     <div class="post-footer-actions">
       ${owned ? `
         <button class="post-reply-btn delete-post-btn" type="button" style="color: #dc2626; border-color: #fecaca; background: #fef2f2;">🗑️ Delete Post</button>
       ` : `
-        <button class="post-reply-btn helpful-btn" type="button">👍 Helpful (4)</button>
+        <button class="post-reply-btn helpful-btn" type="button" aria-pressed="${alreadyHelpful}">👍 Helpful (${helpfulCount})</button>
         <button class="post-reply-btn reply-btn" type="button">💬 Reply</button>
         <button class="post-reply-btn call-btn" type="button" style="background: #ecfdf5; color: #059669; border-color: #a7f3d0;">📞 Call</button>
       `}
     </div>
+    <div class="post-replies" aria-live="polite"></div>
   `;
+
+  const repliesContainer = card.querySelector('.post-replies');
+  const renderReplies = () => {
+    const replies = Array.isArray(p.replies) ? p.replies : [];
+    if (repliesContainer) {
+      repliesContainer.innerHTML = replies.length
+        ? `<strong>Replies (${replies.length})</strong>${replies.map(reply => `
+            <div class="post-reply">
+              <strong>${escapeHtml(reply.authorName)}</strong>
+              <span>${escapeHtml(reply.message)}</span>
+              <small>${escapeHtml(formatActivityTime(reply.createdAt))}</small>
+            </div>`).join('')}`
+        : '';
+    }
+  };
+  renderReplies();
 
   if (owned) {
     const delBtn = card.querySelector('.delete-post-btn');
@@ -1680,25 +2027,41 @@ function createCommunityCard(p) {
     }
   } else {
     const helpfulBtn = card.querySelector('.helpful-btn');
-    let count = 4;
-    helpfulBtn.addEventListener('click', () => {
-      count++;
-      helpfulBtn.innerHTML = '👍 Helpful (' + count + ')';
-      helpfulBtn.style.color = 'var(--primary)';
-      openFeedbackDialog(p, 'community', p.title);
+    helpfulBtn.addEventListener('click', async () => {
+      if (!user.email) return alert('Sign in to mark this post as helpful.');
+      const result = await fetchJson('/posts/' + p.id + '/helpful', {
+        method: 'POST',
+        body: JSON.stringify({ email: user.email })
+      });
+      if (!result || !result.success) return alert((result && result.error) || 'Helpful vote could not be saved.');
+      p.helpfulCount = result.helpfulCount;
+      p.helpfulBy = result.helpful
+        ? [...helpfulBy.filter(email => email !== user.email.toLowerCase()), user.email.toLowerCase()]
+        : helpfulBy.filter(email => email !== user.email.toLowerCase());
+      helpfulBtn.textContent = '👍 Helpful (' + result.helpfulCount + ')';
+      helpfulBtn.setAttribute('aria-pressed', String(result.helpful));
+      helpfulBtn.style.color = result.helpful ? 'var(--primary)' : '';
     });
 
-    card.querySelector('.reply-btn').addEventListener('click', () => {
-      const reply = prompt('Reply to "' + p.title + '":');
-      if (reply) {
-        announceVoiceAction('Your reply was posted.');
-        alert('Your reply has been posted to the neighborhood feed!');
-      }
+    card.querySelector('.reply-btn').addEventListener('click', async () => {
+      if (!user.email) return alert('Sign in to reply to this post.');
+      const message = prompt('Reply to "' + p.title + '":');
+      if (!message || !message.trim()) return;
+      const result = await fetchJson('/posts/' + p.id + '/reply', {
+        method: 'POST',
+        body: JSON.stringify({ email: user.email, message: message.trim() })
+      });
+      if (!result || !result.success) return alert((result && result.error) || 'Your reply could not be saved.');
+      p.replies = [...(Array.isArray(p.replies) ? p.replies : []), result.reply];
+      renderReplies();
+      announceVoiceAction('Your reply was posted.');
     });
 
     card.querySelector('.call-btn').addEventListener('click', () => {
       announceVoiceAction('Opening contact options.');
-      alert('📞 Calling ' + (p.contactName || 'Neighbor') + ' at ' + (p.phone || '+91 98765 43210') + ' regarding "' + p.title + '"');
+      alert(p.phone
+        ? '📞 Calling ' + (p.contactName || 'Neighbor') + ' at ' + p.phone + ' regarding "' + p.title + '"'
+        : 'No contact phone was provided for this post.');
     });
   }
 
@@ -1859,15 +2222,18 @@ function initProfilePage() {
   const jobCountBadge = document.getElementById('jobCountBadge');
   const postCountBadge = document.getElementById('postCountBadge');
   const phoneInput = document.getElementById('phoneNumberInput');
-  const requestOtpBtn = document.getElementById('requestPhoneOtpBtn');
-  const otpControls = document.getElementById('phoneOtpControls');
-  const otpInput = document.getElementById('phoneOtpInput');
-  const verifyOtpBtn = document.getElementById('verifyPhoneOtpBtn');
-  const otpVerificationStatus = document.getElementById('otpVerificationStatus');
+  const savePhoneBtn = document.getElementById('saveProfilePhoneBtn');
+  const phoneSaveStatus = document.getElementById('profilePhoneSaveStatus');
+  const preferencesStatus = document.getElementById('profilePreferencesStatus');
+  const languageSelect = document.getElementById('appLanguageSelect');
   const voiceResponseToggle = document.getElementById('voiceResponseToggle');
 
+  function normalizePhone(phone) {
+    return String(phone || '').replace(/[\s()-]/g, '');
+  }
+
   function updateVoiceResponseToggle() {
-    const enabled = localStorage.getItem('karyamitraVoiceResponses') !== 'off';
+    const enabled = getVoiceResponsesEnabled();
     if (!voiceResponseToggle) return;
     voiceResponseToggle.textContent = enabled ? 'Voice: On' : 'Voice: Off';
     voiceResponseToggle.setAttribute('aria-pressed', String(enabled));
@@ -1875,13 +2241,23 @@ function initProfilePage() {
 
   updateVoiceResponseToggle();
   if (voiceResponseToggle) {
-    voiceResponseToggle.addEventListener('click', () => {
-      const enabled = localStorage.getItem('karyamitraVoiceResponses') !== 'off';
-      const message = enabled ? 'Voice responses are now off.' : 'Voice responses are now on.';
-      if (enabled) speakVoiceAssistant(message);
-      localStorage.setItem('karyamitraVoiceResponses', enabled ? 'off' : 'on');
+    voiceResponseToggle.addEventListener('click', async () => {
+      const wasEnabled = getVoiceResponsesEnabled();
+      const enabled = !wasEnabled;
+      if (wasEnabled) speakVoiceAssistant('Voice responses are now off.');
+      localStorage.setItem('karyamitraVoiceResponses', enabled ? 'on' : 'off');
+      user.voiceEnabled = enabled;
+      localStorage.setItem('karyamitraUser', JSON.stringify(user));
       updateVoiceResponseToggle();
-      if (!enabled) speakVoiceAssistant(message);
+      if (preferencesStatus) preferencesStatus.textContent = 'Saving voice preference...';
+      const result = await saveProfileUpdates({ voiceEnabled: enabled });
+      if (result && result.success) {
+        Object.assign(user, result.user);
+        if (preferencesStatus) preferencesStatus.textContent = 'Voice preference saved.';
+      } else if (preferencesStatus) {
+        preferencesStatus.textContent = (result && result.error) || 'Voice preference could not be synced to your profile.';
+      }
+      if (enabled) speakVoiceAssistant('Voice responses are now on.');
     });
   }
 
@@ -1892,9 +2268,9 @@ function initProfilePage() {
   async function loadProfileCounts() {
     const data = await fetchJson(historyUrl());
     if (!data || !data.success) return;
-    if (serviceCountBadge) serviceCountBadge.textContent = data.serviceCount + ' ACTIVE';
+    if (serviceCountBadge) serviceCountBadge.textContent = data.bookingCount + ' BOOKINGS';
     if (jobCountBadge) {
-      jobCountBadge.textContent = data.jobCount + ' POSTED' +
+      jobCountBadge.textContent = data.applicationCount + ' APPLICATIONS · ' + data.jobCount + ' POSTED' +
         (data.fulfilledJobCount ? ' · ' + data.fulfilledJobCount + ' FOUND' : '');
     }
     if (postCountBadge) postCountBadge.textContent = data.postCount + ' POSTS';
@@ -1909,9 +2285,16 @@ function initProfilePage() {
   if (user.email) {
     fetchJson('/user/profile?email=' + encodeURIComponent(user.email)).then(data => {
       if (!data || !data.success) return;
-          localStorage.setItem('karyamitraUser', JSON.stringify(data.user));
+      Object.assign(user, data.user);
+      user.phone = data.user.phone || '';
+      user.phoneVerified = Boolean(data.user.phoneVerified);
+      if (phoneInput && document.activeElement !== phoneInput) phoneInput.value = user.phone;
+      localStorage.setItem('karyamitraLanguage', data.user.language || 'en-US');
+      localStorage.setItem('karyamitraVoiceResponses', data.user.voiceEnabled === false ? 'off' : 'on');
+      if (languageSelect) languageSelect.value = data.user.language || 'en-US';
+      updateVoiceResponseToggle();
+      localStorage.setItem('karyamitraUser', JSON.stringify(data.user));
       applyProfileVerification(data.user);
-      if (phoneEl) phoneEl.textContent = data.user.phone || 'Not provided';
     });
   }
 
@@ -1927,52 +2310,37 @@ function initProfilePage() {
     if (statusEl) statusEl.textContent = profile.active ? 'Active member' : 'Account inactive';
     if (statusSummaryEl) statusSummaryEl.textContent = formatLastSeen(profile.lastLoginAt);
     if (lastSeenEl) lastSeenEl.textContent = formatLastSeen(profile.lastLoginAt);
-    if (phoneVerificationEl) phoneVerificationEl.textContent = phoneIsVerified ? '✔ Phone verified' : 'Phone not verified';
-    if (otpVerificationStatus) otpVerificationStatus.textContent = phoneIsVerified ? '✔ OTP verified. This phone number will not require verification again.' : '';
-    if (requestOtpBtn) requestOtpBtn.disabled = phoneIsVerified;
+    if (phoneVerificationEl) phoneVerificationEl.textContent = phoneIsVerified ? 'Phone verified' : (profile.phone ? 'Saved (not verified)' : 'No phone saved');
+    if (phoneEl) phoneEl.textContent = profile.phone || 'Not provided';
+    user.phone = profile.phone || '';
+    user.phoneVerified = phoneIsVerified;
+    user.voiceEnabled = profile.voiceEnabled !== false;
+    if (savePhoneBtn) savePhoneBtn.disabled = false;
     if (trustScoreEl) trustScoreEl.textContent = typeof profile.trustScore === 'number'
       ? '⭐ ' + profile.trustScore.toFixed(1) + ' / 5.0 (' + (profile.ratingCount || 0) + ' ratings)'
       : 'Not available yet';
   }
 
-  applyProfileVerification(user);
-
   if (phoneInput) phoneInput.value = user.phone || '';
-  if (requestOtpBtn) requestOtpBtn.addEventListener('click', async () => {
-    const phone = phoneInput.value.trim();
-    requestOtpBtn.disabled = true;
-    const data = await fetchJson('/user/phone/request-otp', {
-      method: 'POST', body: JSON.stringify({ email: user.email, phone })
-    });
-    requestOtpBtn.disabled = false;
-    if (data && data.success) {
-      if (data.user) {
-        localStorage.setItem('karyamitraUser', JSON.stringify(data.user));
-        applyProfileVerification(data.user);
-      }
-      if (data.alreadyVerified) {
-        if (otpControls) otpControls.classList.add('hidden');
-        return;
-      }
-      otpControls.classList.remove('hidden');
-      alert(data.developmentOtp
-        ? 'Development OTP: ' + data.developmentOtp + '\nThis is available because LOCAL_OTP_MODE is enabled.'
-        : 'A verification code was sent to your phone.');
-    } else alert((data && data.error) || 'Could not send the verification code.');
-  });
-
-  if (verifyOtpBtn) verifyOtpBtn.addEventListener('click', async () => {
-    const data = await fetchJson('/user/phone/verify-otp', {
-      method: 'POST', body: JSON.stringify({ email: user.email, otp: otpInput.value.trim() })
-    });
-    if (data && data.success) {
-          localStorage.setItem('karyamitraUser', JSON.stringify(data.user));
-      applyProfileVerification(data.user);
-      phoneInput.value = data.user.phone;
-      otpControls.classList.add('hidden');
-      if (otpVerificationStatus) otpVerificationStatus.textContent = '✔ OTP verified. This phone number will not require verification again.';
-      alert('Phone number verified successfully.');
-    } else alert((data && data.error) || 'Could not verify the code.');
+  applyProfileVerification(user);
+  if (savePhoneBtn) savePhoneBtn.addEventListener('click', async () => {
+    const phone = phoneInput ? phoneInput.value.trim() : '';
+    if (phone && !/^\+?[0-9][0-9\s()-]{4,19}$/.test(phone)) {
+      if (phoneSaveStatus) phoneSaveStatus.textContent = 'Enter a valid phone number.';
+      phoneInput.focus();
+      return;
+    }
+    savePhoneBtn.disabled = true;
+    if (phoneSaveStatus) phoneSaveStatus.textContent = 'Saving phone number...';
+    const result = await saveProfileUpdates({ phone });
+    savePhoneBtn.disabled = false;
+    if (result && result.success) {
+      Object.assign(user, result.user);
+      applyProfileVerification(result.user);
+      if (phoneSaveStatus) phoneSaveStatus.textContent = 'Phone number saved to your profile.';
+    } else if (phoneSaveStatus) {
+      phoneSaveStatus.textContent = (result && result.error) || 'Phone number could not be saved.';
+    }
   });
 
   if (logoutBtn) {
@@ -1992,61 +2360,83 @@ function initProfilePage() {
 
   if (myJobs) {
     myJobs.addEventListener('click', async () => {
-      const data = await fetchJson(historyUrl());
+      const [data, applicationData] = await Promise.all([
+        fetchJson(historyUrl()),
+        fetchJson('/applications?email=' + encodeURIComponent(user.email || ''))
+      ]);
       const list = (data && data.myJobs) ? data.myJobs : [];
+      const applications = (applicationData && applicationData.applications) ? applicationData.applications : [];
       
       let modalContent = '<div style="display: grid; gap: 0.85rem;">';
-      if (list.length === 0) {
+      if (list.length === 0 && applications.length === 0) {
         modalContent += '<p style="color: var(--text-muted);">No job listings posted yet. Post a job to hire helpers!</p>';
-      } else {
-        list.forEach(j => {
-          const isFulfilled = j.status === 'fulfilled';
-          modalContent += `
-            <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
-              <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                <strong style="font-size: 1rem; color: var(--text-main);">${j.title}</strong>
-                <span style="font-size: 0.76rem; font-weight: 800; padding: 0.2rem 0.55rem; border-radius: 999px; ${isFulfilled ? 'background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0;' : 'background: #eef2ff; color: #4f46e5; border: 1px solid #c7d2fe;'}">
-                  ${isFulfilled ? '✅ HELPER FOUND (CLOSED)' : '🟢 ACTIVE LISTING'}
-                </span>
-              </div>
-              <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">${j.salary || ''} • ${j.location || ''} • ${formatActivityTime(j.createdAt)} ${j.closedAt ? '• Closed on ' + j.closedAt : ''}</p>
-            </div>
-          `;
-        });
       }
+      list.forEach(j => {
+        const isFulfilled = j.status === 'fulfilled';
+        modalContent += `
+          <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+              <strong style="font-size: 1rem; color: var(--text-main);">${escapeHtml(j.title)}</strong>
+              <span style="font-size: 0.76rem; font-weight: 800; padding: 0.2rem 0.55rem; border-radius: 999px; ${isFulfilled ? 'background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0;' : 'background: #eef2ff; color: #4f46e5; border: 1px solid #c7d2fe;'}">
+                ${isFulfilled ? '✅ HELPER FOUND (CLOSED)' : '🟢 ACTIVE LISTING'}
+              </span>
+            </div>
+            <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">${escapeHtml(j.salary || '')} • ${escapeHtml(j.location || '')} • ${escapeHtml(formatActivityTime(j.createdAt))} ${j.closedAt ? '• Closed on ' + escapeHtml(j.closedAt) : ''}</p>
+          </div>
+        `;
+      });
+      applications.forEach(application => {
+        modalContent += `
+          <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
+            <strong>${escapeHtml(application.jobTitle)}</strong>
+            <span>Application ${escapeHtml(application.status)} · ${escapeHtml(formatActivityTime(application.createdAt))}</span>
+          </div>
+        `;
+      });
       modalContent += '</div>';
 
-      showCustomModal('💼 My Jobs & Helper History', modalContent);
+      showCustomModal('💼 My Jobs & Applications', modalContent);
     });
   }
 
   if (myReqs) {
     myReqs.addEventListener('click', async () => {
-      const data = await fetchJson(historyUrl());
+      const [data, bookingData] = await Promise.all([
+        fetchJson(historyUrl()),
+        fetchJson('/bookings?email=' + encodeURIComponent(user.email || ''))
+      ]);
       const list = (data && data.myServices) ? data.myServices : [];
+      const bookings = (bookingData && bookingData.bookings) ? bookingData.bookings : [];
       
       let modalContent = '<div style="display: grid; gap: 0.85rem;">';
-      if (list.length === 0) {
-        modalContent += '<p style="color: var(--text-muted);">No active service work profiles listed. You can list your skills as a pro!</p>';
-      } else {
-        list.forEach(s => {
-          modalContent += `
-            <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
-              <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                <strong style="font-size: 1rem; color: var(--text-main);">${s.icon || '🛠️'} ${s.title}</strong>
-                <span class="owner-pill">ACTIVE WORK PROFILE</span>
-              </div>
-              <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">${s.category} • ${s.price || 'Standard'} • ${s.phone || 'Phone not provided'} • ${formatActivityTime(s.createdAt)}</p>
-              <div style="margin-top: 0.4rem;">
-                <button class="outline-btn sm-btn" onclick="deleteServiceDirect(${s.id})" style="color: #dc2626; border-color: #fecaca; background: #fef2f2;">🗑️ Delete Work Profile</button>
-              </div>
-            </div>
-          `;
-        });
+      if (list.length === 0 && bookings.length === 0) {
+        modalContent += '<p style="color: var(--text-muted);">No bookings or service profiles yet.</p>';
       }
+      bookings.forEach(booking => {
+        modalContent += `
+          <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
+            <strong>${escapeHtml(booking.serviceTitle)}</strong>
+            <span>Booking ${escapeHtml(booking.status)} · ${escapeHtml(formatActivityTime(booking.createdAt))}</span>
+          </div>
+        `;
+      });
+      list.forEach(s => {
+        modalContent += `
+          <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start;">
+              <strong style="font-size: 1rem; color: var(--text-main);">${escapeHtml(s.icon || '🛠️')} ${escapeHtml(s.title)}</strong>
+              <span class="owner-pill">ACTIVE WORK PROFILE</span>
+            </div>
+            <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">${escapeHtml(s.category)} • ${escapeHtml(s.price || 'Standard')} • ${escapeHtml(s.phone || 'Phone not provided')} • ${escapeHtml(formatActivityTime(s.createdAt))}</p>
+            <div style="margin-top: 0.4rem;">
+              <button class="outline-btn sm-btn" onclick="deleteServiceDirect(${Number(s.id)})" style="color: #dc2626; border-color: #fecaca; background: #fef2f2;">🗑️ Delete Work Profile</button>
+            </div>
+          </div>
+        `;
+      });
       modalContent += '</div>';
 
-      showCustomModal('📋 My Service Profiles & Requests', modalContent);
+      showCustomModal('📋 My Service Requests & Profiles', modalContent);
     });
   }
 
@@ -2063,11 +2453,11 @@ function initProfilePage() {
           modalContent += `
             <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
               <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-                <strong style="font-size: 1rem; color: var(--text-main);">${p.title}</strong>
-                <span class="post-label">${p.category || 'COMMUNITY'}</span>
+                <strong style="font-size: 1rem; color: var(--text-main);">${escapeHtml(p.title)}</strong>
+                <span class="post-label">${escapeHtml(p.category || 'COMMUNITY')}</span>
               </div>
-              <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">${p.detail || ''}</p>
-              <span style="font-size: 0.76rem; color: var(--text-light);">Posted ${formatActivityTime(p.createdAt)}</span>
+              <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">${escapeHtml(p.detail || '')}</p>
+              <span style="font-size: 0.76rem; color: var(--text-light);">Posted ${escapeHtml(formatActivityTime(p.createdAt))}</span>
             </div>
           `;
         });
@@ -2089,7 +2479,9 @@ function initProfilePage() {
       const activityRows = [
         ['Work', history.jobCount],
         ['Services', history.serviceCount],
-        ['Community posts', history.postCount]
+        ['Community posts', history.postCount],
+        ['Service bookings', history.bookingCount || 0],
+        ['Job applications', history.applicationCount || 0]
       ].map(([label, count]) => '<div class="account-summary-row"><span>' + label + '</span><strong>' + count + '</strong></div>').join('');
       const modalContent = '<div class="account-summary">' +
         '<p class="account-summary-status">' + (profile.phoneVerified ? '✔ Phone / OTP verified' : 'Phone not verified') + '</p>' +

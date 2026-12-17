@@ -53,8 +53,8 @@
       </div>
       <div class="profile-stat">
         <strong>Phone</strong>
-        <p id="profilePhone">+91 98765 43210</p>
-        <small id="profilePhoneVerification">Phone not verified</small>
+        <p id="profilePhone">Not provided</p>
+        <small id="profilePhoneVerification">Saved to your profile</small>
       </div>
       <div class="profile-stat">
         <strong>Trust score</strong>
@@ -68,25 +68,18 @@
         <div class="tool-heading">
           <div class="tool-icon">🔐</div>
           <div>
-            <p class="eyebrow">SECURITY</p>
-            <h2>Verify your phone</h2>
+            <p class="eyebrow">PROFILE</p>
+            <h2>Phone number</h2>
           </div>
         </div>
-        <p class="tool-copy">Confirm your number with a one-time password to strengthen your account.</p>
+        <p class="tool-copy">Save your phone number to your profile. SMS verification is not required.</p>
         <div class="phone-verification-form">
           <label for="phoneNumberInput">Phone number</label>
           <div class="phone-input-row">
-            <input id="phoneNumberInput" type="tel" autocomplete="tel" placeholder="+91 98765 43210" />
-            <button class="outline-btn" id="requestPhoneOtpBtn" type="button">Send OTP</button>
+            <input id="phoneNumberInput" type="tel" autocomplete="tel" placeholder="+919876543210" />
+            <button class="primary-btn" id="saveProfilePhoneBtn" type="button">Save phone</button>
           </div>
-          <p class="otp-verification-status" id="otpVerificationStatus" role="status" aria-live="polite"></p>
-          <div id="phoneOtpControls" class="otp-controls hidden">
-            <label for="phoneOtpInput">Enter OTP</label>
-            <div class="phone-input-row">
-              <input id="phoneOtpInput" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6-digit code" />
-              <button class="primary-btn" id="verifyPhoneOtpBtn" type="button">Verify</button>
-            </div>
-          </div>
+          <p class="otp-verification-status" id="profilePhoneSaveStatus" role="status" aria-live="polite"></p>
         </div>
       </article>
 
@@ -123,6 +116,7 @@
           <option value="ru-RU">Russian</option>
         </select>
         <button class="outline-btn voice-preference-toggle" id="voiceResponseToggle" type="button" aria-pressed="true">Voice: On</button>
+        <p class="otp-verification-status" id="profilePreferencesStatus" role="status" aria-live="polite"></p>
       </article>
     </section>
 

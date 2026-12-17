@@ -902,6 +902,24 @@ button {
   margin-top: 0.3rem;
 }
 
+.post-replies {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.post-reply {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.65rem 0.8rem;
+  border-left: 3px solid var(--primary);
+  border-radius: 0 10px 10px 0;
+  background: var(--surface-subtle);
+}
+
+.post-reply small {
+  color: var(--text-light);
+}
+
 .post-reply-btn {
   background: var(--surface-subtle);
   border: 1px solid var(--surface-border);
@@ -2091,7 +2109,7 @@ button {
 
 .trust-stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(95px, 1fr));
   gap: 1rem;
   background: rgba(255, 255, 255, 0.08);
   padding: 1.25rem;
