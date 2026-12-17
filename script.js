@@ -542,7 +542,8 @@ async function fetchJson(endpoint, options = {}) {
   try {
     const res = await fetch(API_BASE + endpoint, {
       headers: { 'Content-Type': 'application/json' },
-      ...options
+      ...options,
+      cache: 'no-store'
     });
     return await res.json();
   } catch (err) {
@@ -2275,15 +2276,42 @@ function initProfilePage() {
     return '/user/history?phone=' + encodeURIComponent(user.phone || '') + '&email=' + encodeURIComponent(user.email || '');
   }
 
+  async function syncLatestProfile() {
+    if (!user.email) return null;
+    const data = await fetchJson('/user/profile?email=' + encodeURIComponent(user.email));
+    if (!data || !data.success) return null;
+
+    Object.assign(user, data.user);
+    user.email = String(data.user.email || user.email).trim().toLowerCase();
+    user.phone = data.user.phone || '';
+    user.phoneVerified = Boolean(data.user.phoneVerified);
+    if (nameEl) nameEl.textContent = user.name || '';
+    if (emailEl) emailEl.textContent = user.email;
+    if (locEl) locEl.textContent = user.location || '';
+    if (avatarEl) avatarEl.textContent = user.name ? user.name.trim().charAt(0).toUpperCase() : 'M';
+    if (phoneInput && document.activeElement !== phoneInput) phoneInput.value = user.phone;
+    localStorage.setItem('karyamitraLanguage', user.language || 'en-US');
+    localStorage.setItem('karyamitraVoiceResponses', user.voiceEnabled === true ? 'on' : 'off');
+    if (languageSelect) languageSelect.value = user.language || 'en-US';
+    updateVoiceResponseToggle();
+    applyProfileVerification(user);
+    localStorage.setItem('karyamitraUser', JSON.stringify(user));
+    return user;
+  }
+
   async function loadProfileCounts() {
+    await syncLatestProfile();
     const data = await fetchJson(historyUrl());
-    if (!data || !data.success) return;
-    if (serviceCountBadge) serviceCountBadge.textContent = data.bookingCount + ' BOOKINGS';
+    if (!data || !data.success) return null;
+    if (serviceCountBadge) {
+      serviceCountBadge.textContent = (data.bookingCount || 0) + ' BOOKINGS · ' + (data.serviceCount || 0) + ' POSTED';
+    }
     if (jobCountBadge) {
-      jobCountBadge.textContent = data.applicationCount + ' APPLICATIONS · ' + data.jobCount + ' POSTED' +
+      jobCountBadge.textContent = (data.applicationCount || 0) + ' APPLICATIONS · ' + (data.jobCount || 0) + ' POSTED' +
         (data.fulfilledJobCount ? ' · ' + data.fulfilledJobCount + ' FOUND' : '');
     }
-    if (postCountBadge) postCountBadge.textContent = data.postCount + ' POSTS';
+    if (postCountBadge) postCountBadge.textContent = (data.postCount || 0) + ' POSTS';
+    return data;
   }
 
   loadProfileCounts();
@@ -2291,22 +2319,6 @@ function initProfilePage() {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) loadProfileCounts();
   });
-
-  if (user.email) {
-    fetchJson('/user/profile?email=' + encodeURIComponent(user.email)).then(data => {
-      if (!data || !data.success) return;
-      Object.assign(user, data.user);
-      user.phone = data.user.phone || '';
-      user.phoneVerified = Boolean(data.user.phoneVerified);
-      if (phoneInput && document.activeElement !== phoneInput) phoneInput.value = user.phone;
-      localStorage.setItem('karyamitraLanguage', data.user.language || 'en-US');
-      localStorage.setItem('karyamitraVoiceResponses', data.user.voiceEnabled === true ? 'on' : 'off');
-      if (languageSelect) languageSelect.value = data.user.language || 'en-US';
-      updateVoiceResponseToggle();
-      localStorage.setItem('karyamitraUser', JSON.stringify(data.user));
-      applyProfileVerification(data.user);
-    });
-  }
 
   if (nameEl) nameEl.textContent = user.name;
   if (emailEl) emailEl.textContent = user.email;
@@ -2371,12 +2383,9 @@ function initProfilePage() {
 
   if (myJobs) {
     myJobs.addEventListener('click', async () => {
-      const [data, applicationData] = await Promise.all([
-        fetchJson(historyUrl()),
-        fetchJson('/applications?email=' + encodeURIComponent(user.email || ''))
-      ]);
+      const data = await loadProfileCounts();
       const list = (data && data.myJobs) ? data.myJobs : [];
-      const applications = (applicationData && applicationData.applications) ? applicationData.applications : [];
+      const applications = (data && data.myApplications) ? data.myApplications : [];
       
       let modalContent = '<div style="display: grid; gap: 0.85rem;">';
       if (list.length === 0 && applications.length === 0) {
@@ -2412,12 +2421,9 @@ function initProfilePage() {
 
   if (myReqs) {
     myReqs.addEventListener('click', async () => {
-      const [data, bookingData] = await Promise.all([
-        fetchJson(historyUrl()),
-        fetchJson('/bookings?email=' + encodeURIComponent(user.email || ''))
-      ]);
+      const data = await loadProfileCounts();
       const list = (data && data.myServices) ? data.myServices : [];
-      const bookings = (bookingData && bookingData.bookings) ? bookingData.bookings : [];
+      const bookings = (data && data.myBookings) ? data.myBookings : [];
       
       let modalContent = '<div style="display: grid; gap: 0.85rem;">';
       if (list.length === 0 && bookings.length === 0) {
@@ -2453,7 +2459,7 @@ function initProfilePage() {
 
   if (myPosts) {
     myPosts.addEventListener('click', async () => {
-      const data = await fetchJson(historyUrl());
+      const data = await loadProfileCounts();
       const list = (data && data.myPosts) ? data.myPosts : [];
       
       let modalContent = '<div style="display: grid; gap: 0.85rem;">';
@@ -2481,23 +2487,37 @@ function initProfilePage() {
 
   if (settings) {
     settings.addEventListener('click', async () => {
-      const [profileData, historyData] = await Promise.all([
-        fetchJson('/user/profile?email=' + encodeURIComponent(user.email || '')),
-        fetchJson(historyUrl())
-      ]);
-      const profile = profileData && profileData.success ? profileData.user : user;
-      const history = historyData && historyData.success ? historyData : { myJobs: [], myServices: [], myPosts: [], jobCount: 0, serviceCount: 0, postCount: 0 };
+      const historyData = await loadProfileCounts();
+      const profile = user;
+      const history = historyData && historyData.success ? historyData : {
+        myJobs: [], activeJobs: [], fulfilledJobs: [], myServices: [], myPosts: [],
+        jobCount: 0, activeJobCount: 0, fulfilledJobCount: 0, serviceCount: 0,
+        postCount: 0, bookingCount: 0, applicationCount: 0
+      };
       const activityRows = [
-        ['Work', history.jobCount],
+        ['Active Jobs', history.activeJobCount || 0],
+        ['Fulfilled / Helper Found Jobs', history.fulfilledJobCount || 0],
         ['Services', history.serviceCount],
         ['Community posts', history.postCount],
         ['Service bookings', history.bookingCount || 0],
         ['Job applications', history.applicationCount || 0]
       ].map(([label, count]) => '<div class="account-summary-row"><span>' + label + '</span><strong>' + count + '</strong></div>').join('');
+      const fulfilledJobs = Array.isArray(history.fulfilledJobs)
+        ? history.fulfilledJobs.filter(job => job.status === 'fulfilled')
+        : [];
+      const fulfilledJobRows = fulfilledJobs.length
+        ? fulfilledJobs.map(job => '<div class="account-summary-row" style="display:grid;gap:0.3rem;">' +
+          '<strong>' + escapeHtml(job.title) + '</strong>' +
+          '<span>Salary: ' + escapeHtml(job.salary || 'Not listed') + '</span>' +
+          '<span>Location: ' + escapeHtml(job.location || 'Not listed') + '</span>' +
+          '<span>Closed: ' + escapeHtml(job.closedAt || 'Date unavailable') + '</span>' +
+          '</div>').join('')
+        : '<p>No helper found / fulfilled jobs yet.</p>';
       const modalContent = '<div class="account-summary">' +
         '<p class="account-summary-status">' + (profile.phoneVerified ? '✔ Phone / OTP verified' : 'Phone not verified') + '</p>' +
         '<div class="account-summary-contact"><span>Email</span><strong>' + (profile.email || 'Not available') + '</strong><span>Phone</span><strong>' + (profile.phone || 'Not provided') + '</strong></div>' +
         '<h3>Activity totals</h3>' + activityRows +
+        '<h3>Helper Found / Fulfilled Jobs</h3>' + fulfilledJobRows +
         '</div>';
       showCustomModal('⚙️ Account & Privacy', modalContent);
       announceVoiceAction('Opening account and privacy settings.');

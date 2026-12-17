@@ -9,7 +9,7 @@ process.env.CAPTCHA_SECRET = 'local-test-only-secret';
 
 const { handler } = require('../netlify/functions/api');
 
-function request(method, path, body, rawUrlPath = path) {
+function request(method, path, body, rawUrlPath = path, extraHeaders = {}) {
   const url = new URL(rawUrlPath, 'https://preview.local');
   return handler({
     httpMethod: method,
@@ -17,13 +17,24 @@ function request(method, path, body, rawUrlPath = path) {
     rawPath: path,
     rawUrl: url.toString(),
     queryStringParameters: Object.fromEntries(url.searchParams),
-    headers: { host: 'preview.local', 'content-type': 'application/json' },
+    headers: { host: 'preview.local', 'content-type': 'application/json', ...extraHeaders },
     body: body ? JSON.stringify(body) : null,
     isBase64Encoded: false
   }, {});
 }
 
 test('Netlify handler links new listings and fulfilled jobs to profile history', async () => {
+  const preflight = await request(
+    'OPTIONS',
+    '/.netlify/functions/api/health',
+    null,
+    '/api/health',
+    { origin: 'capacitor://localhost' }
+  );
+  assert.equal(preflight.statusCode, 204);
+  assert.equal(preflight.headers['access-control-allow-origin'], 'capacitor://localhost');
+  assert.match(preflight.headers['access-control-allow-methods'], /PATCH/);
+
   const health = await request('GET', '/.netlify/functions/api/health', null, '/api/health');
   assert.equal(health.statusCode, 200);
   assert.equal(JSON.parse(health.body).database, 'in-memory');
@@ -56,7 +67,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(registeredUser.trustScore, null);
   assert.equal(registeredUser.ratingCount, 0);
   assert.equal(registeredUser.language, 'en-US');
-  assert.equal(registeredUser.voiceEnabled, true);
+  assert.equal(registeredUser.voiceEnabled, false);
 
   const applicantAccount = {
     name: 'Preview Applicant',
@@ -79,18 +90,21 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     challengeAnswer: loginChallenge.code
   }, '/api/login');
   assert.equal(login.statusCode, 200, login.body);
+  assert.equal(JSON.parse(login.body).user.voiceEnabled, false);
 
   const jobTitle = 'Preview Job ' + Date.now();
   const job = await request('POST', '/.netlify/functions/api/post', {
     type: 'job',
     title: jobTitle,
     contactName: account.name,
-    email: account.email,
+    email: account.email.toUpperCase(),
+    phone: '+1 (555) 010-0200',
     location: 'Hyderabad, Telangana'
   }, '/api/post');
   assert.equal(job.statusCode, 200, job.body);
   const jobRecord = JSON.parse(job.body).job;
   assert.equal(jobRecord.ownerEmail, account.email);
+  assert.equal(jobRecord.ownerPhone, '+15550100200');
 
   const application = await request('POST', '/.netlify/functions/api/applications', {
     jobId: jobRecord.id,
@@ -103,25 +117,19 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   }, '/api/applications');
   assert.equal(duplicateApplication.statusCode, 409);
 
-  const fulfill = await request(
-    'POST',
-    '/.netlify/functions/api/jobs/' + jobRecord.id + '/fulfill',
-    null,
-    '/api/jobs/' + jobRecord.id + '/fulfill'
-  );
-  assert.equal(fulfill.statusCode, 200, fulfill.body);
-
   const serviceTitle = 'Preview Service ' + Date.now();
   const service = await request('POST', '/.netlify/functions/api/post', {
     type: 'service',
     title: serviceTitle,
     contactName: account.name,
-    email: account.email,
+    email: account.email.toUpperCase(),
+    phone: '+1 (555) 010-0200',
     location: 'Hyderabad, Telangana'
   }, '/api/post');
   assert.equal(service.statusCode, 200, service.body);
   const serviceRecord = JSON.parse(service.body).service;
   assert.equal(serviceRecord.ownerEmail, account.email);
+  assert.equal(serviceRecord.ownerPhone, '+15550100200');
 
   const booking = await request('POST', '/.netlify/functions/api/bookings', {
     serviceId: serviceRecord.id,
@@ -134,12 +142,50 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     type: 'community',
     title: communityTitle,
     contactName: account.name,
-    email: account.email,
+    email: account.email.toUpperCase(),
+    phone: '+1 (555) 010-0200',
     location: 'Hyderabad, Telangana'
   }, '/api/post');
   assert.equal(community.statusCode, 200, community.body);
   const postRecord = JSON.parse(community.body).post;
   assert.equal(postRecord.ownerEmail, account.email);
+  assert.equal(postRecord.ownerPhone, '+15550100200');
+
+  const beforeFulfillResponse = await request(
+    'GET',
+    '/.netlify/functions/api/user/history?email=' + encodeURIComponent(account.email),
+    null,
+    '/api/user/history?email=' + encodeURIComponent(account.email)
+  );
+  assert.equal(beforeFulfillResponse.headers['cache-control'], 'no-store');
+  const beforeFulfill = JSON.parse(beforeFulfillResponse.body);
+  assert.equal(beforeFulfill.jobCount, 1);
+  assert.equal(beforeFulfill.activeJobCount, 1);
+  assert.equal(beforeFulfill.fulfilledJobCount, 0);
+  assert.equal(beforeFulfill.fulfilledJobs.length, 0);
+  assert.equal(beforeFulfill.serviceCount, 1);
+  assert.equal(beforeFulfill.postCount, 1);
+  assert.equal(beforeFulfill.myIncomingBookings.length, 1);
+  assert.equal(beforeFulfill.myServices[0].title, serviceTitle);
+  assert.equal(beforeFulfill.myPosts[0].title, communityTitle);
+
+  const phoneHistory = JSON.parse((await request(
+    'GET',
+    '/.netlify/functions/api/user/history?phone=' + encodeURIComponent('+1 (555) 010-0200'),
+    null,
+    '/api/user/history?phone=' + encodeURIComponent('+1 (555) 010-0200')
+  )).body);
+  assert.equal(phoneHistory.jobCount, 1);
+  assert.equal(phoneHistory.serviceCount, 1);
+  assert.equal(phoneHistory.postCount, 1);
+
+  const fulfill = await request(
+    'POST',
+    '/.netlify/functions/api/jobs/' + jobRecord.id + '/fulfill',
+    null,
+    '/api/jobs/' + jobRecord.id + '/fulfill'
+  );
+  assert.equal(fulfill.statusCode, 200, fulfill.body);
 
   const helpful = await request('POST', '/.netlify/functions/api/posts/' + postRecord.id + '/helpful', {
     email: applicantAccount.email
@@ -223,7 +269,12 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.ok(history.myServices.some(item => item.title === serviceTitle), JSON.stringify(history));
   assert.ok(history.myPosts.some(item => item.title === communityTitle), JSON.stringify(history));
   assert.equal(history.jobCount, 1, JSON.stringify(history));
+  assert.equal(history.activeJobCount, 0, JSON.stringify(history));
   assert.equal(history.fulfilledJobCount, 1, JSON.stringify(history));
+  assert.equal(history.activeJobs.length, 0, JSON.stringify(history));
+  assert.equal(history.fulfilledJobs.length, 1, JSON.stringify(history));
+  assert.equal(history.fulfilledJobs[0].title, jobTitle);
+  assert.ok(history.fulfilledJobs[0].closedAt);
   assert.equal(history.serviceCount, 1, JSON.stringify(history));
   assert.equal(history.postCount, 1, JSON.stringify(history));
   assert.equal(history.bookingCount, 0, JSON.stringify(history));
@@ -238,6 +289,8 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   )).body);
   assert.equal(applicantHistory.bookingCount, 1);
   assert.equal(applicantHistory.applicationCount, 1);
+  assert.equal(applicantHistory.myBookings.length, 1);
+  assert.equal(applicantHistory.myApplications.length, 1);
   const nameOnlyHistory = JSON.parse((await request(
     'GET',
     '/.netlify/functions/api/user/history?name=Preview',

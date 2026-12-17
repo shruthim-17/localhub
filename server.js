@@ -82,6 +82,10 @@ function normalizeEmail(value) {
   return String(value || '').trim().toLowerCase();
 }
 
+function normalizePhone(value) {
+  return String(value || '').replace(/[\s()-]/g, '').toLowerCase();
+}
+
 function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
@@ -957,7 +961,8 @@ app.delete('/api/posts/:id', async (req, res) => {
 
 // User History Endpoint (All jobs active + fulfilled, services, and posts)
 app.get('/api/user/history', async (req, res) => {
-  const phone = String(req.query.phone || '').replace(/[\s()-]/g, '').toLowerCase();
+  res.set('Cache-Control', 'no-store');
+  const phone = normalizePhone(req.query.phone);
   const email = normalizeEmail(req.query.email);
 
   const allJobs = mongoReady ? cleanDocuments(await Job.find().sort({ createdAt: -1 })) : jobs;
@@ -966,33 +971,40 @@ app.get('/api/user/history', async (req, res) => {
 
   const isOwner = (item) => {
     const ownerEmail = normalizeEmail(item.ownerEmail);
-    const itemPhones = [item.phone, item.ownerPhone].map(value => String(value || '').replace(/[\s()-]/g, '').toLowerCase());
     if (email && ownerEmail === email) return true;
-    if (phone && itemPhones.includes(phone)) return true;
+    if (phone && normalizePhone(item.ownerPhone) === phone) return true;
     return false;
   };
 
   const myJobs = allJobs.filter(isOwner);
-  const myServices = allServices.filter(isOwner);
+  const activeJobs = myJobs.filter(job => job.status !== 'fulfilled');
+  const fulfilledJobs = myJobs.filter(job => job.status === 'fulfilled');
+  const myServices = allServices.filter(isOwner).filter(service => service.status !== 'deleted');
   const myPosts = allPosts.filter(isOwner);
-  const myBookings = mongoReady
+  const myBookings = email && mongoReady
     ? cleanDocuments(await Booking.find({ requesterEmail: email }).sort({ createdAt: -1 }))
-    : bookingRecords.filter(item => item.requesterEmail === email);
-  const myApplications = mongoReady
+    : email ? bookingRecords.filter(item => normalizeEmail(item.requesterEmail) === email) : [];
+  const myIncomingBookings = email && mongoReady
+    ? cleanDocuments(await Booking.find({ providerEmail: email }).sort({ createdAt: -1 }))
+    : email ? bookingRecords.filter(item => normalizeEmail(item.providerEmail) === email) : [];
+  const myApplications = email && mongoReady
     ? cleanDocuments(await JobApplication.find({ applicantEmail: email }).sort({ createdAt: -1 }))
-    : applicationRecords.filter(item => item.applicantEmail === email);
-  const fulfilledJobCount = myJobs.filter(job => job.status === 'fulfilled').length;
+    : email ? applicationRecords.filter(item => normalizeEmail(item.applicantEmail) === email) : [];
 
   res.json({
     success: true,
     myJobs,
-    myServices: myServices.filter(service => service.status !== 'deleted'),
+    activeJobs,
+    fulfilledJobs,
+    myServices,
     myPosts,
     myBookings,
+    myIncomingBookings,
     myApplications,
     jobCount: myJobs.length,
-    fulfilledJobCount,
-    serviceCount: myServices.filter(service => service.status !== 'deleted').length,
+    activeJobCount: activeJobs.length,
+    fulfilledJobCount: fulfilledJobs.length,
+    serviceCount: myServices.length,
     postCount: myPosts.length,
     bookingCount: myBookings.length,
     applicationCount: myApplications.length
@@ -1054,6 +1066,7 @@ app.post('/api/post', async (req, res) => {
   const contactEmail = normalizeEmail(email);
   const contactPerson = String(contactName || name || '').trim();
   const contactPhone = String(phone || '').trim();
+  const ownerPhone = normalizePhone(contactPhone);
   const postLocation = String(location || '').trim();
 
   if (!['job', 'work', 'service', 'community', 'help', 'notice'].includes(postType)) {
@@ -1078,7 +1091,7 @@ app.post('/api/post', async (req, res) => {
       location: postLocation,
       phone: contactPhone,
       contactName: contactPerson,
-      ownerPhone: contactPhone,
+      ownerPhone,
       ownerEmail: contactEmail,
       description: postDesc,
       status: 'active',
@@ -1107,7 +1120,7 @@ app.post('/api/post', async (req, res) => {
       price: String(price || '').trim(),
       providerName: contactPerson,
       phone: contactPhone,
-      ownerPhone: contactPhone,
+      ownerPhone,
       ownerEmail: contactEmail,
       location: postLocation,
       description: postDesc,
@@ -1131,7 +1144,7 @@ app.post('/api/post', async (req, res) => {
     detail: postDesc,
     contactName: contactPerson,
     phone: contactPhone,
-    ownerPhone: contactPhone,
+    ownerPhone,
     ownerEmail: contactEmail,
     location: postLocation,
     helpfulCount: 0,
