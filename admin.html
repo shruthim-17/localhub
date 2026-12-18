@@ -38,6 +38,8 @@
 
       <section class="admin-panel" id="usersPanel" role="tabpanel">
         <h2>Users & Logins</h2>
+        <label class="admin-user-search-label" for="userSearchInput">Search by name, email, or phone</label>
+        <input id="userSearchInput" class="admin-user-search" type="search" placeholder="Type a name, email, or phone number" autocomplete="off" />
         <div class="admin-table-wrap" id="usersContent"></div>
       </section>
       <section class="admin-panel hidden" id="listingsPanel" role="tabpanel">
@@ -51,6 +53,9 @@
       <section class="admin-panel hidden" id="supportPanel" role="tabpanel">
         <div class="admin-support-heading">
           <h2>Human Support Tickets</h2>
+          <label for="ticketNumberSearch">Search ticket number
+            <input id="ticketNumberSearch" type="search" placeholder="KM-123456" />
+          </label>
           <label for="ticketStatusFilter">Filter
             <select id="ticketStatusFilter">
               <option value="all">All statuses</option>
@@ -70,7 +75,9 @@
     const statusNode = document.getElementById('adminStatus');
     const dashboard = document.getElementById('adminDashboard');
     const loginPanel = document.getElementById('adminLogin');
+    const userSearchNode = document.getElementById('userSearchInput');
     const filterNode = document.getElementById('ticketStatusFilter');
+    const ticketSearchNode = document.getElementById('ticketNumberSearch');
     let overview = null;
 
     function escapeHtml(value) {
@@ -97,17 +104,86 @@
     }
 
     function renderUsers(users) {
-      document.getElementById('usersContent').innerHTML = users.length
-        ? `<table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Location</th><th>Verified</th><th>Last login</th></tr></thead><tbody>${users.map(user => `
+      const query = userSearchNode.value.trim().toLowerCase();
+      const visibleUsers = users.filter(user => [user.name, user.email, user.phone]
+        .some(value => String(value || '').toLowerCase().includes(query)));
+      document.getElementById('usersContent').innerHTML = visibleUsers.length
+        ? `<table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Location</th><th>Email OTP</th><th>Phone Verified</th><th>Last login</th><th>Actions</th></tr></thead><tbody>${visibleUsers.map(user => `
             <tr>
               <td>${escapeHtml(user.name)}</td>
               <td>${escapeHtml(user.email)}</td>
               <td>${escapeHtml(user.phone || '—')}</td>
               <td>${escapeHtml(user.location || '—')}</td>
-              <td>${user.verified ? 'Yes' : 'No'}</td>
+              <td>${user.emailVerified ? 'Yes' : 'No'}</td>
+              <td>${user.phoneVerified ? 'Yes' : 'No'}</td>
               <td>${escapeHtml(formatDate(user.lastLoginAt))}</td>
+              <td>
+                <div class="admin-user-actions">
+                  <button class="outline-btn sm-btn phone-verify-toggle" type="button" data-email="${escapeHtml(user.email)}">${user.phoneVerified ? 'Unverify phone' : 'Verify phone'}</button>
+                  <button class="outline-btn sm-btn reset-code-button" type="button" data-email="${escapeHtml(user.email)}">🔑 Reset Code</button>
+                </div>
+                <div class="admin-reset-code-result hidden" role="status" aria-live="polite"></div>
+              </td>
             </tr>`).join('')}</tbody></table>`
-        : '<p class="tool-copy">No users found.</p>';
+        : `<p class="tool-copy">${query ? 'No users match that search.' : 'No users found.'}</p>`;
+      document.querySelectorAll('.phone-verify-toggle').forEach(button => button.addEventListener('click', async () => {
+        const user = users.find(item => item.email === button.dataset.email);
+        if (!user) return;
+        button.disabled = true;
+        statusNode.textContent = 'Updating phone verification...';
+        try {
+          const result = await apiRequest('/admin/users/' + encodeURIComponent(user.email) + '/verify-phone', {
+            method: 'PATCH',
+            body: JSON.stringify({ phoneVerified: !user.phoneVerified })
+          });
+          user.phoneVerified = result.user.phoneVerified;
+          renderUsers(users);
+          statusNode.textContent = user.phoneVerified ? 'Phone verified.' : 'Phone verification removed.';
+        } catch (error) {
+          button.disabled = false;
+          statusNode.textContent = error.message;
+        }
+      }));
+      document.querySelectorAll('.reset-code-button').forEach(button => button.addEventListener('click', async () => {
+        const user = users.find(item => item.email === button.dataset.email);
+        if (!user) return;
+        const resultNode = button.closest('td').querySelector('.admin-reset-code-result');
+        button.disabled = true;
+        statusNode.textContent = 'Generating a one-time reset code...';
+        try {
+          const result = await apiRequest('/admin/users/' + encodeURIComponent(user.email) + '/reset-code', {
+            method: 'POST'
+          });
+          resultNode.replaceChildren();
+          resultNode.classList.remove('is-error');
+          const code = document.createElement('strong');
+          code.textContent = result.resetCode;
+          const expiry = document.createElement('small');
+          expiry.textContent = 'Expires ' + formatDate(result.expiresAt);
+          const copyButton = document.createElement('button');
+          copyButton.className = 'outline-btn sm-btn';
+          copyButton.type = 'button';
+          copyButton.textContent = 'Copy';
+          copyButton.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(result.resetCode);
+              copyButton.textContent = 'Copied';
+            } catch (error) {
+              window.prompt('Copy the one-time reset code:', result.resetCode);
+            }
+          });
+          resultNode.append('Reset code: ', code, ' ', expiry, ' ', copyButton);
+          resultNode.classList.remove('hidden');
+          statusNode.textContent = 'One-time reset code generated for ' + user.email + '.';
+        } catch (error) {
+          resultNode.textContent = error.message;
+          resultNode.classList.add('is-error');
+          resultNode.classList.remove('hidden');
+          statusNode.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      }));
     }
 
     function renderListings() {
@@ -141,15 +217,24 @@
 
     function renderSupport() {
       const filter = filterNode.value;
-      const tickets = (overview.supportRequests || []).filter(ticket => filter === 'all' || ticket.status === filter);
+      const ticketSearch = ticketSearchNode.value.trim().toUpperCase();
+      const tickets = (overview.supportRequests || []).filter(ticket => {
+        const statusMatches = filter === 'all' || ticket.status === filter;
+        const ticketNumber = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
+        return statusMatches && (!ticketSearch || ticketNumber.toUpperCase().includes(ticketSearch));
+      });
       document.getElementById('supportRequestList').innerHTML = tickets.length
         ? tickets.map(ticket => `
             <article class="support-ticket" data-ticket-id="${escapeHtml(ticket.id)}">
               <div class="support-ticket-heading">
-                <strong>Ticket #${escapeHtml(ticket.id)} · ${escapeHtml(ticket.status)}</strong>
+                <strong>${escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6)))} · ${escapeHtml(ticket.status)}</strong>
                 <span>${escapeHtml(ticket.name)} · ${escapeHtml(ticket.email || 'No email')}</span>
               </div>
-              <p>${escapeHtml(ticket.issue)}</p>
+              <div class="admin-chat-transcript">
+                ${(ticket.chatHistory || []).length
+                  ? ticket.chatHistory.map(entry => `<div class="admin-chat-line ${entry.role === 'user' ? 'admin-chat-line-user' : ''}"><strong>${entry.role === 'user' ? 'User' : 'Assistant'}</strong><p>${escapeHtml(entry.text)}</p></div>`).join('')
+                  : `<div class="admin-chat-line admin-chat-line-user"><strong>Support request</strong><p>${escapeHtml(ticket.issue)}</p></div>`}
+              </div>
               <div class="support-ticket-replies">
                 ${(ticket.replies || []).map(reply => `
                   <div class="support-ticket-reply">
@@ -231,7 +316,11 @@
     keyInput.addEventListener('keydown', event => {
       if (event.key === 'Enter') loadOverview();
     });
+    userSearchNode.addEventListener('input', () => {
+      if (overview) renderUsers(overview.users || []);
+    });
     filterNode.addEventListener('change', renderSupport);
+    ticketSearchNode.addEventListener('input', renderSupport);
     document.querySelectorAll('.admin-tab').forEach(tab => tab.addEventListener('click', () => {
       document.querySelectorAll('.admin-tab').forEach(item => {
         item.classList.toggle('active', item === tab);

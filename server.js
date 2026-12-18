@@ -287,10 +287,15 @@ const feedbackSchema = new mongoose.Schema({
 
 const supportRequestSchema = new mongoose.Schema({
   id: { type: Number, required: true },
+  ticketNumber: { type: String, default: '', index: true },
   name: { type: String, required: true },
   email: { type: String, default: '' },
   language: { type: String, default: 'en-US' },
   issue: { type: String, required: true },
+  chatHistory: [{
+    role: { type: String, enum: ['user', 'assistant'], required: true },
+    text: { type: String, required: true }
+  }],
   status: { type: String, default: 'open' },
   assignedAgent: { type: String, default: '' },
   replies: [{
@@ -322,6 +327,7 @@ const messageSchema = new mongoose.Schema({
 
 const helpLogSchema = new mongoose.Schema({
   id: { type: Number, required: true },
+  chatId: { type: String, default: '' },
   userEmail: { type: String, default: '' },
   userName: { type: String, default: '' },
   question: { type: String, required: true },
@@ -445,6 +451,7 @@ app.post('/api/register', async (req, res) => {
   const normalizedEmail = email ? email.trim().toLowerCase() : '';
   const trimmedName = name ? name.trim() : '';
   const trimmedPassword = password ? password.trim() : '';
+  const location = String(req.body.location || 'Hyderabad, Telangana').trim().slice(0, 120) || 'Hyderabad, Telangana';
 
   if (!trimmedName || !normalizedEmail || !trimmedPassword || trimmedPassword.length < 6) {
     return res.status(400).json({ success: false, error: 'Full name, valid email, and a password of at least 6 characters are required.' });
@@ -467,7 +474,7 @@ app.post('/api/register', async (req, res) => {
     email: normalizedEmail,
     passwordHash: hashPassword(trimmedPassword),
     role: 'Customer',
-    location: '',
+    location,
     verified: false,
     phoneVerified: false,
     trustScore: null,
@@ -538,7 +545,7 @@ app.post('/api/auth/send-email-otp', async (req, res) => {
   if (!String(process.env.EMAIL_USER || '').trim() || !String(process.env.EMAIL_APP_PASSWORD || '').trim()) {
     return res.status(503).json({
       success: false,
-      error: 'Free Gmail email is not configured yet. Email and password login continue to work.'
+      error: 'Email OTP is not configured yet. Please contact Support/Admin for a 1-time reset code.'
     });
   }
   const otpSecret = String(process.env.OTP_SECRET || captchaSecret || '');
@@ -592,7 +599,7 @@ app.post('/api/auth/send-email-otp', async (req, res) => {
       }
       return res.status(503).json({
         success: false,
-        error: 'Free Gmail email is not configured yet. Email and password login continue to work.'
+        error: 'Email OTP is not configured yet. Please contact Support/Admin for a 1-time reset code.'
       });
     }
   } catch (error) {
@@ -631,15 +638,28 @@ app.post('/api/auth/verify-email-otp', async (req, res) => {
   if (!user) return res.status(404).json({ success: false, error: 'No account was found for this email.' });
 
   if (mongoReady) {
+    const consumedOtp = await EmailOtp.findOneAndDelete({
+      _id: otpRecord._id,
+      email,
+      purpose,
+      otpHash: otpRecord.otpHash,
+      expiresAt: { $gt: new Date() }
+    }).lean();
+    if (!consumedOtp) {
+      return res.status(400).json({ success: false, error: 'The code is invalid or expired. Request a new code and try again.' });
+    }
     await User.updateOne({ email }, { $set: purpose === 'verify'
       ? { verified: true }
       : { passwordHash: hashPassword(newPassword) } });
     await EmailOtp.deleteMany({ email, purpose });
   } else {
+    const index = emailOtpRecords.indexOf(otpRecord);
+    if (index < 0) {
+      return res.status(400).json({ success: false, error: 'The code is invalid or expired. Request a new code and try again.' });
+    }
+    emailOtpRecords.splice(index, 1);
     if (purpose === 'verify') user.verified = true;
     else user.passwordHash = hashPassword(newPassword);
-    const index = emailOtpRecords.indexOf(otpRecord);
-    if (index >= 0) emailOtpRecords.splice(index, 1);
   }
   const updatedUser = purpose === 'verify'
     ? (mongoReady ? await User.findOne({ email }).lean() : user)
@@ -656,7 +676,8 @@ function publicUser(user) {
   const active = Boolean(lastLoginAt && Date.now() - lastLoginAt.getTime() <= 24 * 60 * 60 * 1000);
   return {
     id: user.id, name: user.name, email: user.email, phone: user.phone || '', location: user.location || '', role: user.role || 'Customer',
-    verified: Boolean(user.verified), phoneVerified: Boolean(user.phoneVerified), trustScore: typeof user.trustScore === 'number' ? user.trustScore : null,
+    emailVerified: Boolean(user.verified), verified: Boolean(user.verified || user.phoneVerified), phoneVerified: Boolean(user.phoneVerified),
+    trustScore: typeof user.trustScore === 'number' ? user.trustScore : null,
     ratingCount: user.ratingCount || 0, language: user.language || 'en-US', voiceEnabled: user.voiceEnabled === true,
     active, lastLoginAt: user.lastLoginAt || null
   };
@@ -665,6 +686,19 @@ function publicUser(user) {
 function matchesCity(location, city) {
   if (!city) return true;
   return String(location || '').toLowerCase().includes(String(city).trim().toLowerCase());
+}
+
+async function addOwnerPhoneVerification(listings) {
+  const ownerEmails = Array.from(new Set(listings.map(item => normalizeEmail(item.ownerEmail)).filter(Boolean)));
+  if (!ownerEmails.length) return listings.map(item => ({ ...item, ownerPhoneVerified: false }));
+  const owners = mongoReady
+    ? await User.find({ email: { $in: ownerEmails } }).select('email phoneVerified').lean()
+    : users.filter(user => ownerEmails.includes(normalizeEmail(user.email)));
+  const verificationByEmail = new Map(owners.map(user => [normalizeEmail(user.email), Boolean(user.phoneVerified)]));
+  return listings.map(item => ({
+    ...item,
+    ownerPhoneVerified: verificationByEmail.get(normalizeEmail(item.ownerEmail)) === true
+  }));
 }
 
 app.get('/api/user/profile', async (req, res) => {
@@ -988,16 +1022,43 @@ app.post('/api/help', async (req, res) => {
   if (userEmail && !isValidEmail(userEmail)) return res.status(400).json({ success: false, error: 'Enter a valid email address.' });
   const userName = String(req.body.name || '').trim().slice(0, 100);
   let answer = 'I can help with KaryaMitra navigation, language, voice, profiles, posts, phone verification, ratings, and support.';
-  if (/phone|otp|verify/.test(question)) answer = 'Open your profile to save your phone number directly. SMS verification is not required to save it.';
+  if (/phone|otp|verify/.test(question)) answer = 'Open your profile to save your phone number. An admin can mark it verified after checking it.';
   else if (/language|telugu|hindi|kannada|urdu|voice|speak|microphone/.test(question)) answer = 'Open your profile and choose Assistant language. The app text, voice commands, and spoken action announcements will use that language when a matching browser voice is installed.';
   else if (/post|job|service|community/.test(question)) answer = 'Use the Post button to choose a job, service, or community post. Your saved counts and activity history update automatically.';
   else if (/rating|trust/.test(question)) answer = 'Ratings from customers and service providers update the profile trust score and appear in the profile summary.';
   else if (/login|sign in|password/.test(question)) answer = 'Use your email and password on the login page. A login within the last 24 hours keeps your profile marked active.';
-  const helpLog = { id: Date.now(), userEmail, userName, question: questionText, answer, createdAt: new Date().toISOString() };
+  const helpLog = {
+    id: Date.now(),
+    chatId: String(req.body.chatId || '').trim().slice(0, 100),
+    userEmail,
+    userName,
+    question: questionText,
+    answer,
+    createdAt: new Date().toISOString()
+  };
   if (mongoReady) await HelpLog.create(helpLog);
   else helpLogRecords.unshift(helpLog);
   res.json({ success: true, answer });
 });
+
+function formatSupportTicketNumber(id) {
+  return 'KM-' + String(id).slice(-6);
+}
+
+function cleanSupportChatHistory(entries) {
+  if (!Array.isArray(entries)) return [];
+  const history = [];
+  let remainingCharacters = 5000;
+  for (const entry of entries.slice(0, 100)) {
+    if (!entry || !['user', 'assistant'].includes(entry.role) || typeof entry.text !== 'string') continue;
+    const text = entry.text.trim().slice(0, Math.min(2000, remainingCharacters));
+    if (!text) continue;
+    history.push({ role: entry.role, text });
+    remainingCharacters -= text.length;
+    if (remainingCharacters <= 0) break;
+  }
+  return history;
+}
 
 app.post('/api/support/request', async (req, res) => {
   if (storageUnavailable(res, 'Support requests')) return;
@@ -1005,26 +1066,66 @@ app.post('/api/support/request', async (req, res) => {
   if (!issue) return res.status(400).json({ success: false, error: 'Please describe the issue.' });
   const email = normalizeEmail(req.body.email);
   if (email && !isValidEmail(email)) return res.status(400).json({ success: false, error: 'Enter a valid email address.' });
+  const requestId = Date.now();
   const request = {
-    id: Date.now(),
+    id: requestId,
+    ticketNumber: formatSupportTicketNumber(requestId),
     name: String(req.body.name || '').trim() || 'KaryaMitra member',
     email,
     language: String(req.body.language || 'en-US').trim(),
     issue: issue.slice(0, 5000),
+    chatHistory: cleanSupportChatHistory(req.body.chatHistory),
     status: 'open',
     assignedAgent: '',
     replies: [],
+    createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
   const savedRequest = mongoReady ? await SupportRequest.create(request) : (supportRecords.unshift(request), request);
   const alertEmail = process.env.ADMIN_ALERT_EMAIL || process.env.EMAIL_USER || '';
   sendEmailInBackground(
     alertEmail,
-    'New KaryaMitra human support request',
-    `A support request was submitted by ${request.name}${request.email ? ` (${request.email})` : ''}.\n\n${request.issue}`
+    'New KaryaMitra support request ' + request.ticketNumber,
+    `Ticket ${request.ticketNumber} was submitted by ${request.name}${request.email ? ` (${request.email})` : ''}.\n\n${request.issue}`
   );
   console.log('Human support request received:', request.id, request.email || request.name);
-  res.json({ success: true, requestId: savedRequest.id, message: 'Human support request sent.' });
+  res.json({
+    success: true,
+    requestId: savedRequest.id,
+    ticketNumber: savedRequest.ticketNumber || formatSupportTicketNumber(savedRequest.id),
+    message: 'Human support request sent.'
+  });
+});
+
+app.get('/api/support/ticket/:ticketNumber', async (req, res) => {
+  if (storageUnavailable(res, 'Support ticket lookup')) return;
+  const ticketNumber = String(req.params.ticketNumber || '').trim().toUpperCase();
+  if (!/^KM-\d{6}$/.test(ticketNumber)) {
+    return res.status(400).json({ success: false, error: 'Enter a ticket number like KM-123456.' });
+  }
+  const ticket = mongoReady
+    ? await SupportRequest.findOne({
+      $or: [
+        { ticketNumber: new RegExp('^' + ticketNumber + '$', 'i') },
+        { $expr: { $eq: [{ $mod: ['$id', 1000000] }, Number(ticketNumber.slice(-6))] } }
+      ]
+    }).sort({ createdAt: -1 }).lean()
+    : supportRecords.find(item => String(item.ticketNumber || formatSupportTicketNumber(item.id)).toUpperCase() === ticketNumber);
+  if (!ticket) return res.status(404).json({ success: false, error: 'Support ticket not found.' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    ticket: {
+      ticketNumber: ticket.ticketNumber || formatSupportTicketNumber(ticket.id),
+      id: ticket.id,
+      status: ticket.status || 'open',
+      assignedAgent: ticket.assignedAgent || '',
+      issue: ticket.issue || '',
+      replies: ticket.replies || [],
+      createdAt: ticket.createdAt,
+      updatedAt: ticket.updatedAt
+    }
+  });
 });
 
 app.get('/api/support/my-requests', async (req, res) => {
@@ -1035,7 +1136,24 @@ app.get('/api/support/my-requests', async (req, res) => {
     ? cleanDocuments(await SupportRequest.find({ email }).sort({ updatedAt: -1 }))
     : supportRecords.filter(item => normalizeEmail(item.email) === email).sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ success: true, requests });
+  res.json({
+    success: true,
+    requests: requests.map(ticket => ({
+      ...ticket,
+      ticketNumber: ticket.ticketNumber || formatSupportTicketNumber(ticket.id)
+    }))
+  });
+});
+
+app.get('/api/help/my-logs', async (req, res) => {
+  if (storageUnavailable(res, 'Help conversation history')) return;
+  const email = normalizeEmail(req.query.email);
+  if (!isValidEmail(email)) return res.status(400).json({ success: false, error: 'A valid email address is required.' });
+  const logs = mongoReady
+    ? cleanDocuments(await HelpLog.find({ userEmail: email }).sort({ createdAt: -1 }).limit(100))
+    : helpLogRecords.filter(log => normalizeEmail(log.userEmail) === email).slice(0, 100);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, logs });
 });
 
 app.post('/api/support/requests/:id/reply', async (req, res) => {
@@ -1049,6 +1167,7 @@ app.post('/api/support/requests/:id/reply', async (req, res) => {
     ? await SupportRequest.findOne({ id: requestId, email })
     : supportRecords.find(item => item.id === requestId && normalizeEmail(item.email) === email);
   if (!ticket) return res.status(404).json({ success: false, error: 'Support request not found.' });
+  if (!ticket.ticketNumber) ticket.ticketNumber = formatSupportTicketNumber(ticket.id);
   const reply = {
     id: Date.now(),
     senderRole: 'user',
@@ -1100,7 +1219,7 @@ app.get('/api/admin/overview', async (req, res) => {
   let supportRequests;
   if (mongoReady) {
     [adminUsers, allJobs, allServices, allPosts, recentHelpLogs, supportRequests] = await Promise.all([
-      User.find({}).select('name email phone location verified lastLoginAt').lean(),
+      User.find({}).select('name email phone phoneVerified location verified lastLoginAt').lean(),
       Job.find({}).sort({ createdAt: -1 }).lean(),
       Service.find({}).sort({ createdAt: -1 }).lean(),
       Post.find({}).sort({ createdAt: -1 }).lean(),
@@ -1109,8 +1228,9 @@ app.get('/api/admin/overview', async (req, res) => {
     ]);
   } else {
     adminUsers = users.map(user => ({
-      name: user.name, email: user.email, phone: user.phone || '', location: user.location || '',
-      verified: Boolean(user.verified), lastLoginAt: user.lastLoginAt || null
+      name: user.name, email: user.email, phone: user.phone || '', phoneVerified: Boolean(user.phoneVerified),
+      emailVerified: Boolean(user.verified), location: user.location || '',
+      verified: Boolean(user.verified || user.phoneVerified), lastLoginAt: user.lastLoginAt || null
     }));
     allJobs = jobs.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     allServices = services.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
@@ -1118,6 +1238,10 @@ app.get('/api/admin/overview', async (req, res) => {
     recentHelpLogs = helpLogRecords.slice(0, 100);
     supportRequests = supportRecords.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   }
+  supportRequests = supportRequests.map(ticket => ({
+    ...ticket,
+    ticketNumber: ticket.ticketNumber || formatSupportTicketNumber(ticket.id)
+  }));
   const usersByEmail = new Map(adminUsers.map(user => [normalizeEmail(user.email), user]));
   const withOwnerDetails = listing => ({
     ...listing,
@@ -1139,6 +1263,79 @@ app.get('/api/admin/overview', async (req, res) => {
     helpLogs: recentHelpLogs,
     supportRequests
   });
+});
+
+app.patch('/api/admin/users/:email/verify-phone', async (req, res) => {
+  if (storageUnavailable(res, 'Phone verification updates')) return;
+  const email = normalizeEmail(req.params.email);
+  const phoneVerified = req.body.phoneVerified;
+  if (!isValidEmail(email) || typeof phoneVerified !== 'boolean') {
+    return res.status(400).json({ success: false, error: 'Provide a valid user email and a boolean phoneVerified value.' });
+  }
+  const existingUser = mongoReady
+    ? await User.findOne({ email }).select('email phone').lean()
+    : users.find(user => normalizeEmail(user.email) === email);
+  if (!existingUser) return res.status(404).json({ success: false, error: 'User not found.' });
+  if (phoneVerified && !String(existingUser.phone || '').trim()) {
+    return res.status(409).json({ success: false, error: 'Save a phone number before verifying it.' });
+  }
+  const user = mongoReady
+    ? await User.findOneAndUpdate({ email }, { $set: { phoneVerified } }, { new: true })
+      .select('name email phone phoneVerified location verified lastLoginAt').lean()
+    : (existingUser.phoneVerified = phoneVerified, existingUser);
+  res.json({
+    success: true,
+    user: {
+      name: user.name || '',
+      email: user.email,
+      phone: user.phone || '',
+      phoneVerified: Boolean(user.phoneVerified),
+      emailVerified: Boolean(user.verified),
+      location: user.location || '',
+      verified: Boolean(user.verified || user.phoneVerified),
+      lastLoginAt: user.lastLoginAt || null
+    }
+  });
+});
+
+app.post('/api/admin/users/:email/reset-code', async (req, res) => {
+  if (storageUnavailable(res, 'Admin password reset codes')) return;
+  const email = normalizeEmail(req.params.email);
+  if (!isValidEmail(email)) return res.status(400).json({ success: false, error: 'Provide a valid user email.' });
+
+  const user = mongoReady
+    ? await User.findOne({ email }).select('email').lean()
+    : users.find(item => normalizeEmail(item.email) === email);
+  if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+
+  const otpSecret = String(process.env.OTP_SECRET || captchaSecret || '');
+  if (isProductionDeployment && otpSecret.length < 32) {
+    return res.status(503).json({ success: false, error: 'Password reset codes are not configured securely.' });
+  }
+
+  const now = Date.now();
+  const resetCode = String(crypto.randomInt(100000, 1000000));
+  const expiresAt = new Date(now + 15 * 60 * 1000);
+  const otpRecord = {
+    email,
+    purpose: 'reset',
+    otpHash: hashEmailOtp(email, 'reset', resetCode),
+    expiresAt
+  };
+  if (mongoReady) {
+    await EmailOtp.deleteMany({ email, purpose: 'reset' });
+    await EmailOtp.create(otpRecord);
+  } else {
+    for (let index = emailOtpRecords.length - 1; index >= 0; index -= 1) {
+      if (emailOtpRecords[index].email === email && emailOtpRecords[index].purpose === 'reset') {
+        emailOtpRecords.splice(index, 1);
+      }
+    }
+    emailOtpRecords.push({ ...otpRecord, createdAt: new Date(now) });
+  }
+
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, email, resetCode, expiresAt: expiresAt.toISOString() });
 });
 
 app.get('/api/admin/support/requests', async (req, res) => {
@@ -1358,7 +1555,8 @@ app.get(['/api/jobs', '/api/work'], async (req, res) => {
     );
   }
 
-  res.json({ success: true, jobs: list, total: list.length });
+  const jobsWithOwnerVerification = await addOwnerPhoneVerification(list);
+  res.json({ success: true, jobs: jobsWithOwnerVerification, total: jobsWithOwnerVerification.length });
 });
 
 // Mark Job as Fulfilled (Helper Found) -> Removes from public board and keeps in user history
@@ -1417,7 +1615,8 @@ app.get('/api/services', async (req, res) => {
     );
   }
 
-  res.json({ success: true, services: list, total: list.length });
+  const servicesWithOwnerVerification = await addOwnerPhoneVerification(list);
+  res.json({ success: true, services: servicesWithOwnerVerification, total: servicesWithOwnerVerification.length });
 });
 
 // Delete Service Profile (Owner deletes their work profile)
@@ -1449,7 +1648,8 @@ app.get(['/api/posts', '/api/community'], async (req, res) => {
     );
   }
 
-  res.json({ success: true, posts: list, total: list.length });
+  const postsWithOwnerVerification = await addOwnerPhoneVerification(list);
+  res.json({ success: true, posts: postsWithOwnerVerification, total: postsWithOwnerVerification.length });
 });
 
 app.post('/api/posts/:id/helpful', async (req, res) => {

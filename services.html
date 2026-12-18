@@ -26,7 +26,14 @@
       </div>
       <div class="top-actions">
         <a href="home.html" class="icon-btn" title="Back to Home">←</a>
-        <a href="profile.html" class="avatar-btn" id="userAvatarBtn" title="My Profile">M</a>
+        <button class="notification-btn" id="openNotificationsBtn" type="button" aria-label="Notifications" title="Notifications">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
+          <span class="notification-badge" id="notifBadge" hidden>0</span>
+        </button>
+        <a href="profile.html" class="avatar-btn" id="userAvatarBtn" title="My Profile" aria-label="My Profile">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.5-4 3-6 7-6s6.5 2 7 6" /></svg>
+          <span class="avatar-initial">M</span>
+        </a>
       </div>
     </header>
 
@@ -34,7 +41,9 @@
     <div class="search-box">
       <span>🔍</span>
       <input type="text" id="serviceSearchInput" placeholder="Search for plumber, electrician, cleaning, carpenter, painting..." />
-      <button class="voice-btn" type="button">🎤</button>
+      <button class="voice-btn" type="button" title="Voice Search" aria-label="Voice Search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M9 21.5h6" /></svg>
+      </button>
     </div>
 
     <!-- Search Feedback Banner -->

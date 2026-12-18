@@ -73,6 +73,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     name: 'Preview Tester',
     email: 'preview-test-' + Date.now() + '@example.test',
     password: 'pass123',
+    location: 'Kukatpally, Hyderabad',
     challengeId: refreshedChallenge.challengeId,
     challengeAnswer: refreshedChallenge.code
   };
@@ -84,6 +85,9 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(registeredUser.language, 'en-US');
   assert.equal(registeredUser.voiceEnabled, false);
   assert.equal(registeredUser.verified, false);
+  assert.equal(registeredUser.emailVerified, false);
+  assert.equal(registeredUser.phoneVerified, false);
+  assert.equal(registeredUser.location, account.location);
 
   const applicantAccount = {
     name: 'Preview Applicant',
@@ -97,6 +101,8 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     challengeAnswer: applicantChallenge.code
   }, '/api/register');
   assert.equal(applicantRegistration.statusCode, 200, applicantRegistration.body);
+  assert.equal(JSON.parse(applicantRegistration.body).user.verified, false);
+  assert.equal(JSON.parse(applicantRegistration.body).user.location, 'Hyderabad, Telangana');
 
   const loginChallenge = await getChallenge();
   const login = await request('POST', '/.netlify/functions/api/login', {
@@ -113,7 +119,10 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     purpose: 'reset'
   }, '/api/auth/send-email-otp');
   assert.equal(missingEmailConfiguration.statusCode, 503);
-  assert.match(JSON.parse(missingEmailConfiguration.body).error, /not configured/i);
+  assert.equal(
+    JSON.parse(missingEmailConfiguration.body).error,
+    'Email OTP is not configured yet. Please contact Support/Admin for a 1-time reset code.'
+  );
 
   const originalCreateTransport = nodemailer.createTransport;
   const originalEmailUser = process.env.EMAIL_USER;
@@ -141,6 +150,8 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     }, '/api/auth/verify-email-otp');
     assert.equal(verifyEmail.statusCode, 200, verifyEmail.body);
     assert.equal(JSON.parse(verifyEmail.body).user.verified, true);
+    assert.equal(JSON.parse(verifyEmail.body).user.emailVerified, true);
+    assert.equal(JSON.parse(verifyEmail.body).user.phoneVerified, false);
 
     const sendResetCode = await request('POST', '/.netlify/functions/api/auth/send-email-otp', {
       email: account.email,
@@ -258,14 +269,6 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(phoneHistory.serviceCount, 1);
   assert.equal(phoneHistory.postCount, 1);
 
-  const fulfill = await request(
-    'POST',
-    '/.netlify/functions/api/jobs/' + jobRecord.id + '/fulfill',
-    null,
-    '/api/jobs/' + jobRecord.id + '/fulfill'
-  );
-  assert.equal(fulfill.statusCode, 200, fulfill.body);
-
   const helpful = await request('POST', '/.netlify/functions/api/posts/' + postRecord.id + '/helpful', {
     email: applicantAccount.email
   }, '/api/posts/' + postRecord.id + '/helpful');
@@ -313,20 +316,127 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(profileUpdate.statusCode, 200, profileUpdate.body);
   const updatedProfile = JSON.parse(profileUpdate.body).user;
   assert.equal(updatedProfile.phone, '+919876543210');
+  assert.equal(updatedProfile.location, 'Secunderabad, Telangana');
   assert.equal(updatedProfile.language, 'hi-IN');
   assert.equal(updatedProfile.voiceEnabled, false);
+
+  const adminHeaders = { 'x-admin-key': 'karyamitra-admin-dev' };
+  const resetCodePath = '/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/reset-code';
+  const unauthorizedResetCode = await request(
+    'POST',
+    '/.netlify/functions/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/reset-code',
+    null,
+    resetCodePath
+  );
+  assert.equal(unauthorizedResetCode.statusCode, 401);
+  const generatedResetCode = await request(
+    'POST',
+    '/.netlify/functions/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/reset-code',
+    null,
+    resetCodePath,
+    adminHeaders
+  );
+  assert.equal(generatedResetCode.statusCode, 200, generatedResetCode.body);
+  const resetCodeData = JSON.parse(generatedResetCode.body);
+  assert.equal(resetCodeData.email, applicantAccount.email);
+  assert.match(resetCodeData.resetCode, /^\d{6}$/);
+  assert.ok(new Date(resetCodeData.expiresAt).getTime() > Date.now());
+  assert.ok(new Date(resetCodeData.expiresAt).getTime() <= Date.now() + 15 * 60 * 1000);
+  const adminCodePasswordReset = await request('POST', '/.netlify/functions/api/auth/verify-email-otp', {
+    email: applicantAccount.email,
+    purpose: 'reset',
+    otp: resetCodeData.resetCode,
+    newPassword: 'admin-reset-pass-123'
+  }, '/api/auth/verify-email-otp');
+  assert.equal(adminCodePasswordReset.statusCode, 200, adminCodePasswordReset.body);
+  const reusedResetCode = await request('POST', '/.netlify/functions/api/auth/verify-email-otp', {
+    email: applicantAccount.email,
+    purpose: 'reset',
+    otp: resetCodeData.resetCode,
+    newPassword: 'another-reset-pass-123'
+  }, '/api/auth/verify-email-otp');
+  assert.equal(reusedResetCode.statusCode, 400);
+  applicantAccount.password = 'admin-reset-pass-123';
+  const applicantLoginChallenge = await getChallenge();
+  const applicantLogin = await request('POST', '/.netlify/functions/api/login', {
+    email: applicantAccount.email,
+    password: applicantAccount.password,
+    challengeId: applicantLoginChallenge.challengeId,
+    challengeAnswer: applicantLoginChallenge.code
+  }, '/api/login');
+  assert.equal(applicantLogin.statusCode, 200, applicantLogin.body);
+
+  const phoneVerificationWithoutNumber = await request(
+    'PATCH',
+    '/.netlify/functions/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/verify-phone',
+    { phoneVerified: true },
+    '/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/verify-phone',
+    adminHeaders
+  );
+  assert.equal(phoneVerificationWithoutNumber.statusCode, 409);
+  const unauthorizedPhoneVerification = await request(
+    'PATCH',
+    '/.netlify/functions/api/admin/users/' + encodeURIComponent(account.email) + '/verify-phone',
+    { phoneVerified: true },
+    '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-phone'
+  );
+  assert.equal(unauthorizedPhoneVerification.statusCode, 401);
+  const phoneVerification = await request(
+    'PATCH',
+    '/.netlify/functions/api/admin/users/' + encodeURIComponent(account.email) + '/verify-phone',
+    { phoneVerified: true },
+    '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-phone',
+    adminHeaders
+  );
+  assert.equal(phoneVerification.statusCode, 200, phoneVerification.body);
+  assert.equal(JSON.parse(phoneVerification.body).user.phoneVerified, true);
+  assert.equal(JSON.parse(phoneVerification.body).user.verified, true);
+  const verifiedServiceListing = JSON.parse((await request(
+    'GET',
+    '/.netlify/functions/api/services',
+    null,
+    '/api/services'
+  )).body);
+  const verifiedJobListing = JSON.parse((await request(
+    'GET',
+    '/.netlify/functions/api/jobs',
+    null,
+    '/api/jobs'
+  )).body);
+  const verifiedCommunityListing = JSON.parse((await request(
+    'GET',
+    '/.netlify/functions/api/posts',
+    null,
+    '/api/posts'
+  )).body);
+  assert.equal(verifiedServiceListing.services.find(item => item.id === serviceRecord.id).ownerPhoneVerified, true);
+  assert.equal(verifiedJobListing.jobs.find(item => item.id === jobRecord.id).ownerPhoneVerified, true);
+  assert.equal(verifiedCommunityListing.posts.find(item => item.id === postRecord.id).ownerPhoneVerified, true);
+
+  const fulfill = await request(
+    'POST',
+    '/.netlify/functions/api/jobs/' + jobRecord.id + '/fulfill',
+    null,
+    '/api/jobs/' + jobRecord.id + '/fulfill'
+  );
+  assert.equal(fulfill.statusCode, 200, fulfill.body);
 
   const support = await request('POST', '/.netlify/functions/api/support/request', {
     email: applicantAccount.email,
     name: 'Preview Applicant',
     language: 'en-US',
-    issue: 'Test support persistence.'
+    issue: 'Test support persistence.',
+    chatHistory: [
+      { role: 'user', text: 'How do I update my profile?' },
+      { role: 'assistant', text: 'Open your profile to edit it.' }
+    ]
   }, '/api/support/request');
   assert.equal(support.statusCode, 200, support.body);
-  const supportRequestId = JSON.parse(support.body).requestId;
+  const supportResult = JSON.parse(support.body);
+  const supportRequestId = supportResult.requestId;
   assert.ok(supportRequestId);
+  assert.equal(supportResult.ticketNumber, 'KM-' + String(supportRequestId).slice(-6));
 
-  const adminHeaders = { 'x-admin-key': 'karyamitra-admin-dev' };
   const unauthorizedAdmin = await request('GET', '/.netlify/functions/api/admin/support/requests', null, '/api/admin/support/requests');
   assert.equal(unauthorizedAdmin.statusCode, 401);
   const unauthorizedOverview = await request('GET', '/.netlify/functions/api/admin/overview', null, '/api/admin/overview');
@@ -355,6 +465,19 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     message: 'Thank you for the update.'
   }, '/api/support/requests/' + supportRequestId + '/reply');
   assert.equal(userTicketReply.statusCode, 201, userTicketReply.body);
+  const ticketLookup = await request(
+    'GET',
+    '/.netlify/functions/api/support/ticket/' + supportResult.ticketNumber.toLowerCase(),
+    null,
+    '/api/support/ticket/' + supportResult.ticketNumber.toLowerCase()
+  );
+  assert.equal(ticketLookup.statusCode, 200, ticketLookup.body);
+  assert.equal(ticketLookup.headers['cache-control'], 'no-store');
+  const lookedUpTicket = JSON.parse(ticketLookup.body).ticket;
+  assert.equal(lookedUpTicket.ticketNumber, supportResult.ticketNumber);
+  assert.equal(lookedUpTicket.assignedAgent, 'Preview Agent');
+  assert.equal(lookedUpTicket.replies.length, 2);
+  assert.equal(Object.hasOwn(lookedUpTicket, 'email'), false);
   const adminTicketList = await request(
     'GET',
     '/.netlify/functions/api/admin/support/requests',
@@ -479,11 +602,21 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
 
   const help = await request('POST', '/.netlify/functions/api/help', {
     question: 'How do I use Telugu voice?',
+    chatId: 'recent-help-chat-test',
     email: applicantAccount.email,
     name: applicantAccount.name
   }, '/api/help');
   assert.equal(help.statusCode, 200, help.body);
   assert.equal(JSON.parse(help.body).success, true);
+  const recentHelpLogs = await request(
+    'GET',
+    '/.netlify/functions/api/help/my-logs?email=' + encodeURIComponent(applicantAccount.email),
+    null,
+    '/api/help/my-logs?email=' + encodeURIComponent(applicantAccount.email)
+  );
+  assert.equal(recentHelpLogs.statusCode, 200, recentHelpLogs.body);
+  assert.equal(recentHelpLogs.headers['cache-control'], 'no-store');
+  assert.ok(JSON.parse(recentHelpLogs.body).logs.some(log => log.chatId === 'recent-help-chat-test'));
   const overviewResponse = await request(
     'GET',
     '/.netlify/functions/api/admin/overview',
@@ -495,12 +628,18 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(overviewResponse.headers['cache-control'], 'no-store');
   const overview = JSON.parse(overviewResponse.body);
   assert.equal(overview.users.length, 2);
+  assert.equal(overview.users.find(user => user.email === account.email).phoneVerified, true);
   assert.ok(overview.users.every(user => !Object.hasOwn(user, 'passwordHash')));
+  assert.equal(overview.users.find(user => user.email === account.email).emailVerified, true);
+  assert.equal(overview.users.find(user => user.email === account.email).phoneVerified, true);
   assert.ok(overview.jobs.some(item => item.title === jobTitle && item.owner.email === account.email));
   assert.ok(overview.services.some(item => item.title === serviceTitle));
   assert.ok(overview.posts.some(item => item.title === communityTitle));
   assert.ok(overview.helpLogs.some(log => log.question === 'How do I use Telugu voice?' && log.userEmail === applicantAccount.email));
-  assert.ok(overview.supportRequests.some(ticket => ticket.id === supportRequestId && ticket.replies.length === 2));
+  assert.ok(overview.supportRequests.some(ticket => ticket.id === supportRequestId
+    && ticket.ticketNumber === supportResult.ticketNumber
+    && ticket.chatHistory.length === 2
+    && ticket.replies.length === 2));
 });
 
 test('production refuses account and verification requests without persistent configuration', () => {

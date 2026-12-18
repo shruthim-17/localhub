@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#4f46e5" />
+  <meta name="theme-color" content="#0a2b67" />
   <link rel="manifest" href="manifest.json" />
   <title>KaryaMitra Login — Everything Local. One Trusted Platform.</title>
   <link rel="stylesheet" href="styles.css" />
@@ -14,50 +14,13 @@
     <!-- Top Brand Header Bar -->
     <header class="login-header">
       <div class="brand-header">
-        <img class="brand-logo" src="assets/karyamitra-original.jpeg" alt="KaryaMitra logo" />
-      </div>
-      <div class="header-trust-pill">
-        <span class="trust-shield">🛡️</span>
-        <span>100% Verified Community & Encrypted</span>
+        <img class="brand-logo" src="assets/karyamitra-logo.png" alt="KaryaMitra logo" />
       </div>
     </header>
 
     <!-- Main Centered Login Section -->
     <main class="login-main-section">
       <div class="login-card-container">
-        
-        <!-- Top Trust Badges Strip (Before Login) -->
-        <div class="top-trust-bar" aria-label="Key Platform Guarantees">
-          <div class="trust-chip">
-            <span class="chip-icon">🛡️</span>
-            <div>
-              <strong>Verified Users</strong>
-              <small>Real people & connections</small>
-            </div>
-          </div>
-          <div class="trust-chip">
-            <span class="chip-icon">🔒</span>
-            <div>
-              <strong>Privacy First</strong>
-              <small>Protected & secure</small>
-            </div>
-          </div>
-          <div class="trust-chip">
-            <span class="chip-icon">📍</span>
-            <div>
-              <strong>Location-Based</strong>
-              <small>Near your neighborhood</small>
-            </div>
-          </div>
-          <div class="trust-chip">
-            <span class="chip-icon">💬</span>
-            <div>
-              <strong>24×7 Support</strong>
-              <small>Always here to help</small>
-            </div>
-          </div>
-        </div>
-
         <!-- Login Form Content Card -->
         <div class="content-card login-card">
           <div class="top-line">
@@ -97,7 +60,7 @@
               </div>
             </div>
             <div class="auth-recovery-control" id="forgotPasswordControl">
-              <button type="button" class="text-btn" id="forgotPasswordBtn">Forgot Password?</button>
+              <button type="button" class="text-btn" id="forgotPasswordBtn" aria-haspopup="dialog" title="Reset by email or a one-time code from Support/Admin">Forgot Password?</button>
             </div>
 
             <!-- Confirm Password (Only for Create Account) -->
@@ -112,11 +75,18 @@
             <!-- Per-login human verification challenge -->
             <div class="verification-card" id="humanVerifyCard">
               <div class="verification-heading">
-                <span class="lock-emoji">🔒</span> Enter the security code
+                <svg class="captcha-shield-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 2.5 20 5v6.2c0 5-3.4 8.5-8 10.3-4.6-1.8-8-5.3-8-10.3V5l8-2.5Z" />
+                  <path d="m8.7 11.8 2.1 2.1 4.6-4.7" />
+                  <path d="m19.5 2 .4 1.2 1.1.4-1.1.4-.4 1.2-.4-1.2-1.1-.4 1.1-.4.4-1.2Z" />
+                </svg>
+                <span>Enter the security code</span>
               </div>
               <div class="captcha-challenge-row">
                 <strong id="captchaCode" aria-label="Security code">------</strong>
-                <button type="button" class="captcha-refresh-btn" id="refreshCaptchaBtn" title="Generate a new security code" aria-label="Generate a new security code">↻</button>
+                <button type="button" class="captcha-refresh-btn" id="refreshCaptchaBtn" title="Generate a new security code" aria-label="Generate a new security code">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4.6 9a7.5 7.5 0 0 1 12.6-3L20 9M4 17v-5h5m10.4 3a7.5 7.5 0 0 1-12.6 3L4 15" /></svg>
+                </button>
               </div>
               <label for="captchaInput">Type the code above</label>
               <input id="captchaInput" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" maxlength="6" placeholder="Enter the 6-character code" required />
@@ -131,74 +101,32 @@
               <span>🔐</span>
               <p id="authNoteText">Fast, secure login with encrypted password protection.</p>
             </div>
-
-            <div class="divider"><span>or continue with</span></div>
-
-            <!-- Social Buttons (Future Implementation) -->
-            <div class="social-buttons">
-              <button type="button" class="social-btn google" id="googleLoginBtn">
-                <span class="social-icon">🌐</span>
-                <span class="social-label">Continue with Google</span>
-                <small style="margin-left:auto; font-size:0.7rem; padding:2px 7px; border-radius:999px; background:#eef2ff; color:#4f46e5; font-weight:700;">Coming Soon</small>
-              </button>
-              <button type="button" class="social-btn apple" id="appleLoginBtn">
-                <span class="social-icon">🍏</span>
-                <span class="social-label">Continue with Apple</span>
-                <small style="margin-left:auto; font-size:0.7rem; padding:2px 7px; border-radius:999px; background:#eef2ff; color:#4f46e5; font-weight:700;">Coming Soon</small>
-              </button>
-              <button type="button" class="social-btn whatsapp" id="whatsappLoginBtn">
-                <span class="social-icon">💬</span>
-                <span class="social-label">Continue with WhatsApp</span>
-                <small style="margin-left:auto; font-size:0.7rem; padding:2px 7px; border-radius:999px; background:#eef2ff; color:#4f46e5; font-weight:700;">Coming Soon</small>
-              </button>
-            </div>
-
-            <!-- Animated Trust Rotator Box (Below Continue) -->
-            <div class="trust-slider-card" id="trustSliderCard">
-              <div class="slider-top">
-                <span class="slider-badge">WHY TRUST KARYAMITRA</span>
-                <div class="slider-indicators" id="sliderDots">
-                  <button type="button" class="indicator-dot active" data-index="0" aria-label="Slide 1"></button>
-                  <button type="button" class="indicator-dot" data-index="1" aria-label="Slide 2"></button>
-                  <button type="button" class="indicator-dot" data-index="2" aria-label="Slide 3"></button>
-                  <button type="button" class="indicator-dot" data-index="3" aria-label="Slide 4"></button>
-                </div>
-              </div>
-              <div class="slider-track" id="sliderTrack">
-                <div class="trust-slide active" data-index="0">
-                  <div class="slide-icon-box">🛡️</div>
-                  <div class="slide-text">
-                    <strong>Verified Users</strong>
-                    <p>Real people. Trusted connections.</p>
-                  </div>
-                </div>
-                <div class="trust-slide" data-index="1">
-                  <div class="slide-icon-box">🔒</div>
-                  <div class="slide-text">
-                    <strong>Privacy First</strong>
-                    <p>Your data is protected and secure.</p>
-                  </div>
-                </div>
-                <div class="trust-slide" data-index="2">
-                  <div class="slide-icon-box">📍</div>
-                  <div class="slide-text">
-                    <strong>Location-Based</strong>
-                    <p>Discover services and opportunities near you.</p>
-                  </div>
-                </div>
-                <div class="trust-slide" data-index="3">
-                  <div class="slide-icon-box">💬</div>
-                  <div class="slide-text">
-                    <strong>24×7 Support</strong>
-                    <p>We're here whenever you need help.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <p class="footer-text">By continuing, you agree to our <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a>.</p>
           </form>
         </div>
+
+        <section class="login-social-section" aria-label="Other sign-in options">
+          <div class="divider"><span>or continue with</span></div>
+
+          <div class="social-buttons">
+            <button type="button" class="social-btn google" id="googleLoginBtn">
+              <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="googleIconGradient" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4285F4" /><stop offset=".48" stop-color="#34A853" /><stop offset="1" stop-color="#FBBC05" /></linearGradient></defs><circle cx="12" cy="12" r="10" fill="url(#googleIconGradient)" /><text x="12" y="16" text-anchor="middle" fill="#fff" font-size="13" font-weight="800" font-family="Arial">G</text></svg>
+              <span class="social-label">Google</span>
+              <small>Soon</small>
+            </button>
+            <button type="button" class="social-btn apple" id="appleLoginBtn">
+              <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.8c0-2 1.6-3 1.7-3.1a3.7 3.7 0 0 0-2.9-1.6c-1.2-.1-2.4.7-3  .7-.7 0-1.7-.7-2.7-.7a4 4 0 0 0-3.4 2.1c-1.4 2.5-.4 6.1 1 8.1.7 1 1.5 2.1 2.5 2.1s1.3-.7 2.6-.7 1.7.7 2.7.7 1.7-1 2.4-2a9.3 9.3 0 0 0 1.1-2.2 3.5 3.5 0 0 1-2-3.4ZM14.5 6.9a3.7 3.7 0 0 0 .9-2.7 3.8 3.8 0 0 0-2.5 1.3 3.4 3.4 0 0 0-.9 2.6 3.2 3.2 0 0 0 2.5-1.2Z" /></svg>
+              <span class="social-label">Apple</span>
+              <small>Soon</small>
+            </button>
+            <button type="button" class="social-btn whatsapp" id="whatsappLoginBtn">
+              <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a9.8 9.8 0 0 0-8.4 14.8L2.3 22l5.4-1.4A10 10 0 1 0 12 2Zm0 17.8a8 8 0 0 1-4.1-1.1l-.3-.2-3.2.8.9-3.1-.2-.3A8 8 0 1 1 12 19.8Zm4.4-6c-.2-.1-1.3-.7-1.5-.7s-.4-.1-.5.1-.6.7-.8.8-.3.1-.5 0a6.6 6.6 0 0 1-1.8-1.1 6.7 6.7 0 0 1-1.2-1.5c-.1-.2 0-.3.1-.4l.4-.5.2-.4c.1-.1 0-.3 0-.4s-.5-1.2-.7-1.6-.4-.3-.5-.3h-.5c-.2 0-.4.1-.6.3s-.8.8-.8 1.9.8 2.2.9 2.3a8 8 0 0 0 3 2.7c.4.2.8.4 1.1.5.5.2.9.2 1.2.2.4-.1 1.3-.5 1.5-1s.2-.9.2-1-.1-.1-.3-.2Z" /></svg>
+              <span class="social-label">WhatsApp</span>
+              <small>Soon</small>
+            </button>
+          </div>
+
+          <p class="footer-text">By continuing, you agree to our <a href="#">Terms of Service</a> and <a href="#">Privacy Policy</a>.</p>
+        </section>
 
       </div>
     </main>

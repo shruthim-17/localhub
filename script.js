@@ -410,7 +410,7 @@ async function translatePage() {
       const node = walker.currentNode;
       const parent = node.parentElement;
       const value = node.textContent.trim();
-      if (!parent || !value || value.length < 2 || /^(SCRIPT|STYLE|OPTION)$/.test(parent.tagName) || parent.closest('.voice-assistant')) continue;
+      if (!parent || !value || value.length < 2 || /^(SCRIPT|STYLE|OPTION)$/.test(parent.tagName)) continue;
       nodes.push(node);
     }
 
@@ -561,6 +561,8 @@ async function openListingChat(conversation) {
     </div>
   `);
   await loadThread();
+  const notificationState = await loadNotificationItems();
+  updateNotificationBadge(notificationState.unread);
   const form = document.getElementById('chatComposeForm');
   if (form) form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -597,6 +599,458 @@ async function openListingChat(conversation) {
     }
     await loadThread();
   }, 4000);
+}
+
+function getSupportReadStorageKey(ticketId) {
+  return 'karyamitraSupportRead:' + String(ticketId);
+}
+
+async function loadMySupportTickets(email) {
+  const data = await fetchJson('/support/my-requests?email=' + encodeURIComponent(email));
+  if (!data || !data.success) throw new Error((data && data.error) || 'Your support chats could not be loaded.');
+  return data.requests || [];
+}
+
+async function openSupportTicketChat(ticketRef) {
+  const user = getCurrentUser();
+  if (!user.email) {
+    alert('Sign in to view your support chats.');
+    return;
+  }
+  let ticket;
+  try {
+    if (ticketRef && typeof ticketRef === 'object') {
+      ticket = ticketRef;
+    } else if (/^KM-/i.test(String(ticketRef))) {
+      const lookup = await fetchJson('/support/ticket/' + encodeURIComponent(String(ticketRef).trim()));
+      if (!lookup || !lookup.success) throw new Error((lookup && lookup.error) || 'That support ticket could not be found.');
+      ticket = lookup.ticket;
+    } else {
+      const tickets = await loadMySupportTickets(user.email);
+      ticket = tickets.find(item => String(item.id) === String(ticketRef));
+    }
+  } catch (error) {
+    alert(error.message);
+    return;
+  }
+  if (!ticket) {
+    alert('That support chat could not be found.');
+    return;
+  }
+  const latestAgentReply = (ticket.replies || [])
+    .filter(reply => reply.senderRole === 'agent')
+    .reduce((latest, reply) => Math.max(latest, new Date(reply.createdAt || 0).getTime() || 0), 0);
+  localStorage.setItem(getSupportReadStorageKey(ticket.id), String(latestAgentReply));
+  const issue = String(ticket.issue || '');
+  const replies = (ticket.replies || []).map(reply => `
+    <article class="chat-message ${reply.senderRole === 'user' ? 'chat-message-own' : ''}">
+      <strong>${escapeHtml(reply.senderName || (reply.senderRole === 'agent' ? 'Support Agent' : 'You'))}</strong>
+      <p class="chat-prewrap">${escapeHtml(reply.message)}</p>
+      <small>${escapeHtml(formatActivityTime(reply.createdAt))}</small>
+    </article>`).join('');
+  showCustomModal('🧑‍💼 Support chat · ' + escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6))), `
+    <div class="support-chat-dialog">
+      <div class="support-chat-meta">
+        <span class="support-status-chip">${escapeHtml(ticket.status || 'open')}</span>
+        <span>${ticket.assignedAgent ? 'Assigned to ' + escapeHtml(ticket.assignedAgent) : 'Waiting for an agent'} · ${escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6)))}</span>
+      </div>
+      <div class="chat-messages support-chat-messages">
+        <article class="chat-message chat-message-own">
+          <strong>Your conversation with the assistant</strong>
+          <p class="chat-prewrap">${escapeHtml(issue)}</p>
+        </article>
+        ${replies || '<p class="tool-copy">A human agent has been notified. Replies will appear here.</p>'}
+      </div>
+      <form class="chat-compose" id="supportTicketReplyForm">
+        <textarea id="supportTicketReplyInput" maxlength="5000" aria-label="Reply to support" placeholder="Reply to your support agent..." required></textarea>
+        <button class="primary-btn" id="sendSupportTicketReplyBtn" type="submit">Send reply</button>
+      </form>
+    </div>
+  `);
+  const form = document.getElementById('supportTicketReplyForm');
+  if (form) form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const input = document.getElementById('supportTicketReplyInput');
+    const message = input ? input.value.trim() : '';
+    if (!message) return;
+    const submitButton = document.getElementById('sendSupportTicketReplyBtn');
+    if (submitButton) submitButton.disabled = true;
+    const result = await fetchJson('/support/requests/' + encodeURIComponent(ticket.id) + '/reply', {
+      method: 'POST',
+      body: JSON.stringify({ email: user.email, name: user.name || 'Member', message })
+    });
+    if (!result || !result.success) {
+      if (submitButton) submitButton.disabled = false;
+      alert((result && result.error) || 'Your reply could not be sent.');
+      return;
+    }
+    await openSupportTicketChat(ticket.id);
+  });
+  setupNotifications();
+}
+
+async function openPastSupportChats() {
+  const user = getCurrentUser();
+  if (!user.email) {
+    alert('Sign in to view your support chats.');
+    return;
+  }
+  let tickets;
+  try {
+    tickets = await loadMySupportTickets(user.email);
+  } catch (error) {
+    alert(error.message);
+    return;
+  }
+  const ticketCards = tickets.length ? tickets.map(ticket => {
+    const latestReply = (ticket.replies || []).slice(-1)[0];
+    const unreadAgentReply = (ticket.replies || []).some(reply => {
+      if (reply.senderRole !== 'agent') return false;
+      const lastReadAt = Number(localStorage.getItem(getSupportReadStorageKey(ticket.id)) || 0);
+      return (new Date(reply.createdAt || 0).getTime() || 0) > lastReadAt;
+    });
+    return `<button type="button" class="past-support-chat ${unreadAgentReply ? 'is-unread' : ''}" data-ticket-number="${escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6)))}">
+      <span class="past-support-chat-heading"><strong>${escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6)))}</strong><span>${escapeHtml(ticket.status || 'open')}</span></span>
+      <span class="past-support-chat-preview">${escapeHtml(latestReply ? latestReply.message : ticket.issue).slice(0, 180)}</span>
+      <small>${ticket.assignedAgent ? 'Agent: ' + escapeHtml(ticket.assignedAgent) : 'Waiting for an agent'} · ${escapeHtml(formatActivityTime(ticket.updatedAt || ticket.createdAt))}</small>
+    </button>`;
+  }).join('') : '<p class="tool-copy">You do not have any past support chats yet.</p>';
+  showCustomModal('🧑‍💼 Past Support Chats', `<div class="past-support-chat-list">${ticketCards}</div>`);
+  document.querySelectorAll('.past-support-chat').forEach(button => button.addEventListener('click', () => {
+    openSupportTicketChat(button.dataset.ticketNumber);
+  }));
+}
+
+async function openHelpLogChat(logs) {
+  const conversation = logs.flatMap(log => [
+    { role: 'user', text: log.question },
+    { role: 'assistant', text: log.answer }
+  ]);
+  const transcript = conversation.map(entry => `
+    <article class="chat-message ${entry.role === 'user' ? 'chat-message-own' : ''}">
+      <strong>${entry.role === 'user' ? 'You' : 'KaryaMitra Assistant'}</strong>
+      <p class="chat-prewrap">${escapeHtml(entry.text)}</p>
+    </article>`).join('');
+  showCustomModal('💬 Recent AI Help Chat', `<div class="chat-messages">${transcript}</div>`);
+}
+
+async function loadRecentHelpHistory() {
+  const user = getCurrentUser();
+  const list = document.getElementById('recentHelpHistoryList');
+  const status = document.getElementById('recentHelpHistoryStatus');
+  if (!list) return;
+  if (!user.email) {
+    list.innerHTML = '<p class="tool-copy">Sign in to see your recent help chats and support tickets.</p>';
+    return;
+  }
+  if (status) status.textContent = 'Loading...';
+  const [ticketData, helpData] = await Promise.all([
+    fetchJson('/support/my-requests?email=' + encodeURIComponent(user.email)),
+    fetchJson('/help/my-logs?email=' + encodeURIComponent(user.email))
+  ]);
+  if (!ticketData || !ticketData.success || !helpData || !helpData.success) {
+    if (status) status.textContent = 'Unable to refresh';
+    list.innerHTML = '<p class="tool-copy">Recent help history could not be loaded. Please try again.</p>';
+    return;
+  }
+  const tickets = (ticketData.requests || []).slice(0, 10).map(ticket => ({
+    type: 'ticket',
+    ticket,
+    timestamp: new Date(ticket.updatedAt || ticket.createdAt || 0).getTime() || 0
+  }));
+  const helpGroups = new Map();
+  (helpData.logs || []).forEach(log => {
+    const key = log.chatId || 'legacy-' + log.id;
+    const group = helpGroups.get(key) || { type: 'help', logs: [], timestamp: 0 };
+    group.logs.push(log);
+    group.timestamp = Math.max(group.timestamp, new Date(log.createdAt || 0).getTime() || 0);
+    helpGroups.set(key, group);
+  });
+  const helpChats = Array.from(helpGroups.values())
+    .map(group => ({ ...group, logs: group.logs.sort((left, right) => new Date(left.createdAt || 0) - new Date(right.createdAt || 0)) }))
+    .sort((left, right) => right.timestamp - left.timestamp)
+    .slice(0, 10);
+  const entries = [...tickets, ...helpChats].sort((left, right) => right.timestamp - left.timestamp).slice(0, 15);
+  list.innerHTML = entries.length ? entries.map((entry, index) => {
+    if (entry.type === 'ticket') {
+      const ticket = entry.ticket;
+      const ticketNumber = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
+      const lastReply = (ticket.replies || []).slice(-1)[0];
+      return `<button type="button" class="recent-help-entry" data-history-type="ticket" data-ticket-number="${escapeHtml(ticketNumber)}">
+        <span class="recent-help-entry-heading"><strong>${escapeHtml(ticketNumber)}</strong><span class="recent-help-status">${escapeHtml(ticket.status || 'open')}</span></span>
+        <span class="recent-help-entry-preview">${escapeHtml(lastReply ? lastReply.message : ticket.issue).slice(0, 140)}</span>
+        <small>${ticket.assignedAgent ? 'Agent: ' + escapeHtml(ticket.assignedAgent) : 'Waiting for an agent'} · ${escapeHtml(formatActivityTime(entry.timestamp))}</small>
+      </button>`;
+    }
+    return `<button type="button" class="recent-help-entry" data-history-type="help" data-history-index="${index}">
+      <span class="recent-help-entry-heading"><strong>AI Help Chat</strong><small>${escapeHtml(formatActivityTime(entry.timestamp))}</small></span>
+      <span class="recent-help-entry-preview">${escapeHtml(entry.logs[0].question).slice(0, 140)}</span>
+      <small>${entry.logs.length} question${entry.logs.length === 1 ? '' : 's'}</small>
+    </button>`;
+  }).join('') : '<p class="tool-copy">No recent help chats or support tickets yet.</p>';
+  if (status) status.textContent = entries.length ? '' : 'No recent activity';
+  document.querySelectorAll('.recent-help-entry').forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.historyType === 'ticket') {
+      openSupportTicketChat(button.dataset.ticketNumber);
+      return;
+    }
+    const entry = entries[Number(button.dataset.historyIndex)];
+    if (entry) openHelpLogChat(entry.logs);
+  }));
+}
+
+function openHelpAssistantChat() {
+  const conversation = [];
+  let escalated = false;
+  const chatId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  showCustomModal('❔ Help & Support', `
+    <div class="help-chat-dialog">
+      <p class="tool-copy">Ask the assistant anything about KaryaMitra. Your questions and answers stay in this chat.</p>
+      <div class="chat-messages help-chat-messages" id="helpChatMessages" aria-live="polite">
+        <article class="chat-message"><strong>KaryaMitra Assistant</strong><p>Hi! What can I help you with?</p></article>
+      </div>
+      <form class="chat-compose" id="helpChatForm">
+        <textarea id="helpChatInput" maxlength="1500" aria-label="Ask the assistant" placeholder="Type your question..." required></textarea>
+        <button class="primary-btn" id="askHelpChatBtn" type="submit">Ask</button>
+      </form>
+      <button class="outline-btn support-history-link" id="pastSupportChatsFromHelpBtn" type="button">View Past Support Chats</button>
+    </div>
+  `);
+  const renderConversation = () => {
+    const container = document.getElementById('helpChatMessages');
+    if (!container) return;
+    container.innerHTML = '<article class="chat-message"><strong>KaryaMitra Assistant</strong><p>Hi! What can I help you with?</p></article>'
+      + conversation.map((entry, index) => `
+        <article class="chat-message ${entry.role === 'user' ? 'chat-message-own' : ''}">
+          <strong>${entry.role === 'user' ? 'You' : 'KaryaMitra Assistant'}</strong>
+          <p class="chat-prewrap">${escapeHtml(entry.text)}</p>
+          ${entry.ticketNumber
+            ? `<div class="ticket-number-copy-row"><strong>Ticket Number: ${escapeHtml(entry.ticketNumber)}</strong><button class="outline-btn sm-btn ticket-number-copy" type="button" data-ticket-number="${escapeHtml(entry.ticketNumber)}">Copy</button></div>` : ''}
+          ${entry.role === 'assistant' && !entry.pending && index === conversation.length - 1 && !escalated
+            ? '<button class="outline-btn sm-btn escalate-support-btn" type="button">🙋 Not satisfied? Talk to Human Agent</button>' : ''}
+        </article>`).join('');
+    container.scrollTop = container.scrollHeight;
+    const escalateButton = container.querySelector('.escalate-support-btn');
+    if (escalateButton) escalateButton.addEventListener('click', escalateConversation);
+    container.querySelectorAll('.ticket-number-copy').forEach(button => button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.ticketNumber);
+        button.textContent = 'Copied';
+      } catch (error) {
+        window.prompt('Copy your ticket number:', button.dataset.ticketNumber);
+      }
+    }));
+  };
+  const escalateConversation = async () => {
+    const user = getCurrentUser();
+    if (!user.email) {
+      alert('Sign in before requesting a human support agent.');
+      return;
+    }
+    const transcript = conversation.map(entry => (entry.role === 'user' ? 'You' : 'Assistant') + ':\n' + entry.text).join('\n\n');
+    if (transcript.length > 5000) {
+      alert('This conversation is too long to escalate as one ticket. Please open a new chat and share the key details.');
+      return;
+    }
+    const button = document.querySelector('.escalate-support-btn');
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Notifying a human agent...';
+    }
+    const result = await fetchJson('/support/request', {
+      method: 'POST',
+      body: JSON.stringify({
+        issue: transcript,
+        chatHistory: conversation.filter(entry => !entry.pending).map(entry => ({ role: entry.role, text: entry.text })),
+        email: user.email,
+        name: user.name || 'Member',
+        language: getAppLanguage()
+      })
+    });
+    if (!result || !result.success) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = '🙋 Not satisfied? Talk to Human Agent';
+      }
+      alert((result && result.error) || 'Your support request could not be sent.');
+      return;
+    }
+    escalated = true;
+    const ticketNumber = result.ticketNumber || ('KM-' + String(result.requestId).slice(-6));
+    conversation.push({
+      role: 'assistant',
+      text: 'A human agent has been notified. Your support ticket number is ' + ticketNumber + '.',
+      ticketNumber
+    });
+    renderConversation();
+    announceVoiceAction('A human support agent has been notified.');
+    setupNotifications();
+    loadRecentHelpHistory();
+  };
+  const form = document.getElementById('helpChatForm');
+  if (form) form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const input = document.getElementById('helpChatInput');
+    const question = input ? input.value.trim() : '';
+    if (!question) return;
+    const submitButton = document.getElementById('askHelpChatBtn');
+    conversation.push({ role: 'user', text: question });
+    conversation.push({ role: 'assistant', text: 'Thinking...', pending: true });
+    input.value = '';
+    input.disabled = true;
+    if (submitButton) submitButton.disabled = true;
+    renderConversation();
+    const user = getCurrentUser();
+    let response;
+    try {
+      const data = await fetchJson('/help', {
+        method: 'POST',
+        body: JSON.stringify({ question, email: user.email || '', name: user.name || '', chatId })
+      });
+      response = data && data.answer
+        ? await translateText(data.answer)
+        : (data && data.error) || 'I could not answer that just now. You can still talk to a human agent.';
+    } catch (error) {
+      console.error('Help assistant response failed:', error);
+      response = 'I could not answer that just now. You can still talk to a human agent.';
+    }
+    conversation[conversation.length - 1].text = response;
+    conversation[conversation.length - 1].pending = false;
+    input.disabled = false;
+    if (submitButton) submitButton.disabled = false;
+    renderConversation();
+    announceVoiceAction(response);
+    loadRecentHelpHistory();
+  });
+  const pastButton = document.getElementById('pastSupportChatsFromHelpBtn');
+  if (pastButton) pastButton.addEventListener('click', openPastSupportChats);
+}
+
+function notificationPreviewText(thread, email) {
+  const otherName = thread.otherPartyName || thread.otherPartyEmail || 'a member';
+  const title = thread.listingTitle || 'your listing';
+  const lastMessage = thread.lastMessage || {};
+  if (lastMessage.senderEmail === email) return '💬 You messaged ' + otherName + ' about ' + title;
+  const action = lastMessage.senderEmail === thread.ownerEmail ? ' replied to you about ' : ' asked about ';
+  return '💬 ' + (lastMessage.senderName || otherName) + action + title;
+}
+
+async function loadNotificationItems() {
+  const user = getCurrentUser();
+  if (!user.email) return { items: [], unread: 0 };
+  const [messageData, tickets] = await Promise.all([
+    fetchJson('/messages/threads?email=' + encodeURIComponent(user.email)),
+    loadMySupportTickets(user.email).catch(() => [])
+  ]);
+  const email = user.email.toLowerCase();
+  const items = (messageData && messageData.success ? messageData.threads : []).map(thread => ({
+    type: 'message',
+    thread,
+    timestamp: new Date(thread.lastMessage && thread.lastMessage.createdAt || 0).getTime() || 0,
+    unread: Number(thread.unreadCount) > 0,
+    text: notificationPreviewText(thread, email)
+  }));
+  tickets.forEach(ticket => {
+    const replies = ticket.replies || [];
+    if (!replies.length) return;
+    const latestReply = replies[replies.length - 1];
+    const latestAgentTime = replies.filter(reply => reply.senderRole === 'agent')
+      .reduce((latest, reply) => Math.max(latest, new Date(reply.createdAt || 0).getTime() || 0), 0);
+    const lastReadAt = Number(localStorage.getItem(getSupportReadStorageKey(ticket.id)) || 0);
+    const ticketNumber = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
+    items.push({
+      type: 'support',
+      ticket,
+      timestamp: new Date(latestReply.createdAt || ticket.updatedAt || 0).getTime() || 0,
+      unread: latestAgentTime > lastReadAt,
+      ticketNumber,
+      text: (latestReply.senderRole === 'agent' ? '🧑‍💼 ' : '💬 ')
+        + (latestReply.senderName || 'Support Agent') + ' replied on #' + ticketNumber
+    });
+  });
+  items.sort((left, right) => right.timestamp - left.timestamp);
+  const supportUnread = items.filter(item => item.type === 'support' && item.unread).length;
+  const messageUnread = messageData && messageData.success
+    ? Number(messageData.totalUnread) || 0
+    : items.filter(item => item.type === 'message' && item.unread).length;
+  return { items, unread: messageUnread + supportUnread };
+}
+
+async function openNotificationsModal() {
+  const user = getCurrentUser();
+  if (!user.email) {
+    alert('Sign in to view notifications.');
+    return;
+  }
+  let result;
+  try {
+    result = await loadNotificationItems();
+  } catch (error) {
+    alert(error.message);
+    return;
+  }
+  const rows = result.items.length ? result.items.map(item => {
+    const targetName = item.type === 'message'
+      ? item.thread.listingTitle || 'Direct message'
+      : item.ticketNumber;
+    return `<button type="button" class="notification-item ${item.unread ? 'is-unread' : ''}"
+      data-type="${item.type}" ${item.type === 'message'
+        ? 'data-thread-id="' + escapeHtml(item.thread.threadId) + '"'
+        : 'data-ticket-id="' + escapeHtml(item.ticket.id) + '"'}>
+      <span class="notification-item-dot" aria-hidden="true"></span>
+      <span class="notification-item-content"><strong>${escapeHtml(targetName)}</strong><span>${escapeHtml(item.text)}</span><small>${escapeHtml(formatActivityTime(item.timestamp))}</small></span>
+    </button>`;
+  }).join('') : '<p class="tool-copy">You are all caught up. New messages and support replies will show here.</p>';
+  showCustomModal('🔔 Notifications', `<div class="notification-list">${rows}</div>`);
+  document.querySelectorAll('.notification-item').forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.type === 'message') {
+      const thread = result.items.find(item => item.type === 'message' && item.thread.threadId === button.dataset.threadId);
+      if (thread) openListingChat({
+        threadId: thread.thread.threadId,
+        listingType: thread.thread.listingType,
+        listingId: thread.thread.listingId,
+        listingTitle: thread.thread.listingTitle,
+        ownerName: thread.thread.otherPartyName,
+        otherPartyName: thread.thread.otherPartyName
+      });
+    } else {
+      openSupportTicketChat(button.dataset.ticketId);
+    }
+  }));
+  updateNotificationBadge(result.unread);
+}
+
+function updateNotificationBadge(count) {
+  const badge = document.getElementById('notifBadge');
+  if (!badge) return;
+  const unread = Number(count) || 0;
+  badge.textContent = unread > 99 ? '99+' : String(unread);
+  badge.hidden = unread === 0;
+}
+
+let notificationsRefreshTimer = null;
+let notificationsFocusBound = false;
+function setupNotifications() {
+  const button = document.getElementById('openNotificationsBtn');
+  if (!button) return;
+  if (!button.dataset.notificationsBound) {
+    button.dataset.notificationsBound = 'true';
+    button.addEventListener('click', openNotificationsModal);
+  }
+  const refresh = async () => {
+    try {
+      const data = await loadNotificationItems();
+      updateNotificationBadge(data.unread);
+    } catch (error) {
+      console.warn('Notifications could not be refreshed:', error);
+    }
+  };
+  refresh();
+  if (!notificationsFocusBound) {
+    window.addEventListener('focus', refresh);
+    notificationsFocusBound = true;
+  }
+  if (!notificationsRefreshTimer) notificationsRefreshTimer = window.setInterval(refresh, 30000);
 }
 
 async function saveProfileUpdates(updates) {
@@ -666,7 +1120,7 @@ document.addEventListener('DOMContentLoaded', () => {
   setupLocationManager();
   setupInteractivePostModal();
   setupLiveSearch();
-  setupVoiceAssistant();
+  setupNotifications();
   const pendingVoiceAnnouncement = sessionStorage.getItem('karyamitraPendingVoiceAnnouncement');
   if (pendingVoiceAnnouncement) {
     sessionStorage.removeItem('karyamitraPendingVoiceAnnouncement');
@@ -675,7 +1129,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const voiceNotice = sessionStorage.getItem('karyamitraVoiceNotice');
     if (voiceNotice) {
       sessionStorage.removeItem('karyamitraVoiceNotice');
-      updateVoiceAssistantStatus(voiceNotice);
     }
   }
   setupHelpSupport();
@@ -787,7 +1240,7 @@ function setupActionVoiceFeedback() {
     const clickedElement = event.target instanceof Element ? event.target : null;
     if (!clickedElement) return;
     const link = clickedElement.closest('a[href]');
-    if (!link || link.closest('.voice-assistant') || link.target === '_blank' || link.hasAttribute('download')) return;
+    if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
     const href = link.getAttribute('href');
     if (!href || href.startsWith('#') || /^(https?:|mailto:|tel:)/i.test(href)
       || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -809,7 +1262,7 @@ function setupActionVoiceFeedback() {
     const clickedElement = event.target instanceof Element ? event.target : null;
     if (!clickedElement) return;
     const control = clickedElement.closest('button, [role="button"], .post-type-card, .category-card, .action-card, #openLocationModalBtn');
-    if (!control || control.closest('.voice-assistant') || control.id === 'voiceResponseToggle') return;
+    if (!control || control.id === 'voiceResponseToggle') return;
     if (control.classList.contains('voice-btn')) return;
     const message = getControlAnnouncement(control);
     if (message) announceVoiceAction(message);
@@ -823,7 +1276,9 @@ function setupUserHeader() {
   const greeting = document.getElementById('homeGreeting');
   
   const initial = user.name ? user.name.trim().charAt(0).toUpperCase() : 'M';
-  if (avatarBtn) avatarBtn.textContent = initial;
+  const initialNode = avatarBtn && avatarBtn.querySelector('.avatar-initial');
+  if (initialNode) initialNode.textContent = initial;
+  else if (avatarBtn) avatarBtn.textContent = initial;
   if (greeting) {
     const hours = new Date().getHours();
     const timeOfDay = hours < 12 ? 'Good morning' : hours < 17 ? 'Good afternoon' : 'Good evening';
@@ -1060,32 +1515,6 @@ function initAuthPage() {
     });
   }
 
-  setupTrustSlider();
-}
-
-function setupTrustSlider() {
-  const slides = document.querySelectorAll('.trust-slide');
-  const dots = document.querySelectorAll('.indicator-dot');
-  if (slides.length === 0) return;
-
-  let currentSlide = 0;
-  function showSlide(index) {
-    slides.forEach((s, i) => s.classList.toggle('active', i === index));
-    dots.forEach((d, i) => d.classList.toggle('active', i === index));
-    currentSlide = index;
-  }
-
-  dots.forEach(dot => {
-    dot.addEventListener('click', () => {
-      const idx = parseInt(dot.getAttribute('data-index') || '0', 10);
-      showSlide(idx);
-    });
-  });
-
-  setInterval(() => {
-    const nextIdx = (currentSlide + 1) % slides.length;
-    showSlide(nextIdx);
-  }, 3500);
 }
 
 // ========================================================
@@ -1286,33 +1715,6 @@ function getSpeechRecognitionConstructor() {
   return window.SpeechRecognition || window.webkitSpeechRecognition;
 }
 
-function setupVoiceAssistant() {
-  const Recognition = getSpeechRecognitionConstructor();
-  const assistant = document.createElement('div');
-  assistant.className = 'voice-assistant';
-  assistant.innerHTML = `
-    <button class="voice-assistant-btn" id="voiceAssistantBtn" type="button" aria-label="Start voice assistant" title="Voice assistant">🎙️</button>
-    <span class="voice-assistant-status" id="voiceAssistantStatus" role="status" aria-live="polite"></span>`;
-  document.body.appendChild(assistant);
-
-  const button = document.getElementById('voiceAssistantBtn');
-  if (!Recognition) {
-    button.disabled = true;
-    button.title = 'Voice recognition is not supported in this browser';
-    updateVoiceAssistantStatus('Voice recognition is not supported in this browser.');
-    return;
-  }
-
-  button.addEventListener('click', () => startVoiceRecognition(button));
-}
-
-function updateVoiceAssistantStatus(message, isListening = false) {
-  const status = document.getElementById('voiceAssistantStatus');
-  const button = document.getElementById('voiceAssistantBtn');
-  if (status) status.textContent = message;
-  if (button) button.classList.toggle('is-listening', isListening);
-}
-
 function waitForSpeechVoices() {
   if (!('speechSynthesis' in window)) return Promise.resolve([]);
   const voices = window.speechSynthesis.getVoices();
@@ -1376,8 +1778,6 @@ async function speakVoiceAssistant(message, translatedMessage = '') {
       utterance.onend = finishSpeech;
       utterance.onerror = () => {
         const notice = getLocalizedVoiceMessage('Speech could not be played. Check that voice responses are enabled and that your browser supports this language.');
-        updateVoiceAssistantStatus(notice);
-        sessionStorage.setItem('karyamitraVoiceNotice', notice);
         console.error(notice);
         finishSpeech();
       };
@@ -1400,7 +1800,6 @@ async function announceVoiceAction(message) {
   if (localizedMessage === message && getTranslationLanguage() !== 'en') {
     localizedMessage = await translateText(message);
   }
-  updateVoiceAssistantStatus(localizedMessage);
   return speakVoiceAssistant(message, localizedMessage);
 }
 
@@ -1429,7 +1828,6 @@ function startVoiceRecognition(button) {
   recognition.interimResults = false;
   recognition.maxAlternatives = 1;
   button.classList.add('is-listening');
-  updateVoiceAssistantStatus(getLocalizedVoiceMessage('Please say a command, such as “find an electrician”.'), true);
 
   recognition.onresult = async event => {
     const transcript = event.results[0][0].transcript.trim();
@@ -1810,6 +2208,7 @@ function createServiceProviderCard(serv) {
       <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem;">
         ${serv.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(serv.phone)}</span>` : ''}
         <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(serv.providerName || 'Service provider')}</span>
+        ${serv.ownerPhoneVerified ? '<span class="owner-phone-verified">✔ Phone Verified</span>' : ''}
         <span style="font-size: 0.82rem; color: #d97706; font-weight: 700;">⭐ ${ratingLabel}</span>
       </div>
     </div>
@@ -1964,6 +2363,7 @@ function createJobCard(job) {
       <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem;">
         ${job.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(job.phone)}</span>` : ''}
         <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(job.contactName || 'Employer')}</span>
+        ${job.ownerPhoneVerified ? '<span class="owner-phone-verified">✔ Phone Verified</span>' : ''}
       </div>
     </div>
     <div class="job-card-actions" style="flex-wrap: wrap;">
@@ -2127,6 +2527,7 @@ function createCommunityCard(p) {
     <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.4rem 0;">
       ${p.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(p.phone)}</span>` : ''}
       <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(p.contactName || 'Neighbor')}</span>
+      ${p.ownerPhoneVerified ? '<span class="owner-phone-verified">✔ Phone Verified</span>' : ''}
     </div>
     <div class="post-footer-actions">
       ${owned ? `
@@ -2294,109 +2695,34 @@ function openFeedbackDialog(record, type, title) {
 
 function setupHelpSupport() {
   const askButton = document.getElementById('openHelpAssistantBtn');
-  const humanButton = document.getElementById('requestHumanSupportBtn');
-  const ticketsButton = document.getElementById('viewMySupportTicketsBtn');
-  if (askButton) askButton.addEventListener('click', () => {
-    showCustomModal('❔ Help assistant', `
-      <div class="help-dialog">
-        <p class="tool-copy">Ask about login, phone verification, posting, ratings, language, voice, or any KaryaMitra feature.</p>
-        <label for="helpQuestionInput">Your question</label>
-        <textarea id="helpQuestionInput" placeholder="How do I verify my phone?"></textarea>
-        <button class="primary-btn" id="submitHelpQuestionBtn" type="button">Ask KaryaMitra</button>
-        <div class="help-answer hidden" id="helpAnswer" aria-live="polite"></div>
-      </div>
-    `);
-    document.getElementById('submitHelpQuestionBtn')?.addEventListener('click', async () => {
-      const input = document.getElementById('helpQuestionInput');
-      const answer = document.getElementById('helpAnswer');
-      const question = input ? input.value.trim() : '';
-      if (!question || !answer) return;
-      answer.classList.remove('hidden');
-      answer.textContent = 'Thinking...';
-      const user = getCurrentUser();
-      const data = await fetchJson('/help', {
-        method: 'POST',
-        body: JSON.stringify({ question, email: user.email || '', name: user.name || '' })
-      });
-      const response = data && data.answer ? await translateText(data.answer) : 'I could not answer that yet. Please request human support.';
-      answer.textContent = response;
-      announceVoiceAction(response);
-    });
+  const refreshHistoryButton = document.getElementById('viewMySupportTicketsBtn');
+  const ticketNumberInput = document.getElementById('trackTicketNumberInput');
+  const trackTicketButton = document.getElementById('trackTicketBtn');
+  const ticketLookupStatus = document.getElementById('ticketLookupStatus');
+  if (askButton) askButton.addEventListener('click', openHelpAssistantChat);
+  if (refreshHistoryButton) refreshHistoryButton.addEventListener('click', loadRecentHelpHistory);
+  const trackTicket = async () => {
+    const ticketNumber = ticketNumberInput ? ticketNumberInput.value.trim().toUpperCase() : '';
+    if (!/^KM-\d{6}$/.test(ticketNumber)) {
+      if (ticketLookupStatus) ticketLookupStatus.textContent = 'Enter a ticket number like KM-123456.';
+      return;
+    }
+    if (trackTicketButton) trackTicketButton.disabled = true;
+    if (ticketLookupStatus) ticketLookupStatus.textContent = 'Looking up ticket...';
+    const result = await fetchJson('/support/ticket/' + encodeURIComponent(ticketNumber));
+    if (trackTicketButton) trackTicketButton.disabled = false;
+    if (!result || !result.success) {
+      if (ticketLookupStatus) ticketLookupStatus.textContent = (result && result.error) || 'Ticket lookup failed.';
+      return;
+    }
+    if (ticketLookupStatus) ticketLookupStatus.textContent = '';
+    openSupportTicketChat(result.ticket);
+  };
+  if (trackTicketButton) trackTicketButton.addEventListener('click', trackTicket);
+  if (ticketNumberInput) ticketNumberInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') trackTicket();
   });
-
-  if (humanButton) humanButton.addEventListener('click', () => {
-    showCustomModal('🧑‍💼 Human support', `
-      <div class="help-dialog">
-        <p class="tool-copy">Tell us what needs attention. A support owner can follow up using your account details.</p>
-        <label for="supportIssueInput">Describe the issue</label>
-        <textarea id="supportIssueInput" placeholder="Describe the problem..."></textarea>
-        <button class="primary-btn" id="submitHumanSupportBtn" type="button">Send support request</button>
-      </div>
-    `);
-    document.getElementById('submitHumanSupportBtn')?.addEventListener('click', async () => {
-      const submitButton = document.getElementById('submitHumanSupportBtn');
-      const issue = document.getElementById('supportIssueInput')?.value.trim();
-      const user = getCurrentUser();
-      if (!issue) {
-        alert('Please describe the problem before sending your support request.');
-        return;
-      }
-      if (submitButton) {
-        submitButton.disabled = true;
-        submitButton.textContent = 'Sending...';
-      }
-      const data = await fetchJson('/support/request', { method: 'POST', body: JSON.stringify({ issue, email: user.email || '', name: user.name || '', language: getAppLanguage() }) });
-      if (data && data.success) {
-        document.getElementById('customHistoryModal')?.classList.remove('open');
-        announceVoiceAction('Your human support request was sent.');
-        alert('Your support request was sent. A human support agent will follow up.');
-      } else {
-        if (submitButton) {
-          submitButton.disabled = false;
-          submitButton.textContent = 'Send support request';
-        }
-        alert((data && data.error) || 'The support request could not be sent. Please check that the app server is running and try again.');
-      }
-    });
-  });
-
-  if (ticketsButton) ticketsButton.addEventListener('click', async () => {
-    const user = getCurrentUser();
-    if (!user.email) return alert('Sign in to view your support tickets.');
-    const data = await fetchJson('/support/my-requests?email=' + encodeURIComponent(user.email));
-    if (!data || !data.success) return alert((data && data.error) || 'Your support tickets could not be loaded.');
-    const ticketsHtml = data.requests.length
-      ? data.requests.map(ticket => `
-          <article class="support-ticket" data-ticket-id="${escapeHtml(ticket.id)}">
-            <div class="support-ticket-heading">
-              <strong>Ticket #${escapeHtml(ticket.id)} · ${escapeHtml(ticket.status)}</strong>
-              <span>${ticket.assignedAgent ? 'Assigned to ' + escapeHtml(ticket.assignedAgent) : 'Not assigned yet'}</span>
-            </div>
-            <p>${escapeHtml(ticket.issue)}</p>
-            <div class="support-ticket-replies">
-              ${(ticket.replies || []).map(reply => `<div class="support-ticket-reply"><strong>${escapeHtml(reply.senderName)} · ${escapeHtml(reply.senderRole)}</strong><p>${escapeHtml(reply.message)}</p><small>${escapeHtml(formatActivityTime(reply.createdAt))}</small></div>`).join('')}
-            </div>
-            <form class="ticket-reply-form">
-              <textarea maxlength="5000" aria-label="Reply to ticket ${escapeHtml(ticket.id)}" placeholder="Reply to support..." required></textarea>
-              <button class="outline-btn sm-btn" type="submit">Reply</button>
-            </form>
-          </article>`).join('')
-      : '<p class="tool-copy">You have not submitted any human support tickets.</p>';
-    showCustomModal('🧑‍💼 My Support Tickets', `<div class="support-ticket-list">${ticketsHtml}</div>`);
-    document.querySelectorAll('.ticket-reply-form').forEach(form => form.addEventListener('submit', async event => {
-      event.preventDefault();
-      const ticket = form.closest('.support-ticket');
-      const input = form.querySelector('textarea');
-      const message = input.value.trim();
-      if (!message) return;
-      const result = await fetchJson('/support/requests/' + encodeURIComponent(ticket.dataset.ticketId) + '/reply', {
-        method: 'POST',
-        body: JSON.stringify({ email: user.email, name: user.name || 'Member', message })
-      });
-      if (!result || !result.success) return alert((result && result.error) || 'Your reply could not be sent.');
-      ticketsButton.click();
-    }));
-  });
+  loadRecentHelpHistory();
 }
 
 function initProfilePage() {
@@ -2514,14 +2840,22 @@ function initProfilePage() {
   if (avatarEl) avatarEl.textContent = user.name ? user.name.trim().charAt(0).toUpperCase() : 'M';
 
   function applyProfileVerification(profile) {
-    const isVerified = Boolean(profile.verified);
+    const emailIsVerified = profile.emailVerified === undefined
+      ? Boolean(profile.verified)
+      : Boolean(profile.emailVerified);
+    const isVerified = Boolean(profile.verified || profile.phoneVerified);
     const phoneIsVerified = Boolean(profile.phoneVerified);
-    if (verificationBadge) verificationBadge.textContent = isVerified ? '✔ Verified Member' : 'Account not verified';
-    if (emailVerificationPanel) emailVerificationPanel.classList.toggle('hidden', isVerified);
+    if (verificationBadge) {
+      verificationBadge.textContent = isVerified ? '✔ Verified Member' : 'Not Verified yet';
+      verificationBadge.classList.toggle('is-unverified', !isVerified);
+    }
+    if (emailVerificationPanel) emailVerificationPanel.classList.toggle('hidden', emailIsVerified);
     if (statusEl) statusEl.textContent = profile.active ? 'Active member' : 'Account inactive';
     if (statusSummaryEl) statusSummaryEl.textContent = formatLastSeen(profile.lastLoginAt);
     if (lastSeenEl) lastSeenEl.textContent = formatLastSeen(profile.lastLoginAt);
-    if (phoneVerificationEl) phoneVerificationEl.textContent = phoneIsVerified ? 'Phone verified' : (profile.phone ? 'Saved (not verified)' : 'No phone saved');
+    if (phoneVerificationEl) phoneVerificationEl.textContent = phoneIsVerified
+      ? '✔ Phone Verified'
+      : (profile.phone ? '✔ Phone saved (not OTP verified yet)' : 'No phone saved');
     if (phoneEl) phoneEl.textContent = profile.phone || 'Not provided';
     user.phone = profile.phone || '';
     user.phoneVerified = phoneIsVerified;
@@ -2566,7 +2900,9 @@ function initProfilePage() {
     if (result && result.success) {
       Object.assign(user, result.user);
       applyProfileVerification(result.user);
-      if (phoneSaveStatus) phoneSaveStatus.textContent = 'Phone number saved to your profile.';
+      if (phoneSaveStatus) phoneSaveStatus.textContent = user.phoneVerified
+        ? '✔ Phone saved and verified'
+        : '✔ Phone saved (not OTP verified yet)';
     } else if (phoneSaveStatus) {
       phoneSaveStatus.textContent = (result && result.error) || 'Phone number could not be saved.';
     }
@@ -2831,8 +3167,9 @@ function openEmailOtpDialog({ purpose, title, email, resetPassword, onSuccess })
       <label for="emailOtpAddress">Email address</label>
       <input id="emailOtpAddress" type="email" autocomplete="email" required value="${escapeHtml(email || '')}" />
       <button class="outline-btn" id="sendEmailOtpBtn" type="button">Send 6-digit code</button>
+      ${resetPassword ? '<button class="text-btn" id="useExistingResetCodeBtn" type="button">I already have a reset code</button>' : ''}
       <div class="email-otp-verify hidden" id="emailOtpVerifyFields">
-        <label for="emailOtpCode">6-digit code</label>
+        <label for="emailOtpCode">${resetPassword ? '6-digit code from Email or Support/Admin' : '6-digit code'}</label>
         <input id="emailOtpCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required />
         ${resetPassword ? `
           <label for="emailOtpNewPassword">New password</label>
@@ -2845,6 +3182,11 @@ function openEmailOtpDialog({ purpose, title, email, resetPassword, onSuccess })
   `);
   const addressInput = document.getElementById('emailOtpAddress');
   const status = document.getElementById('emailOtpStatus');
+  document.getElementById('useExistingResetCodeBtn')?.addEventListener('click', () => {
+    document.getElementById('emailOtpVerifyFields')?.classList.remove('hidden');
+    if (status) status.textContent = 'Enter your email, 6-digit one-time reset code, and new password.';
+    document.getElementById('emailOtpCode')?.focus();
+  });
   document.getElementById('sendEmailOtpBtn')?.addEventListener('click', async event => {
     const address = addressInput ? addressInput.value.trim() : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {

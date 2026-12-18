@@ -5,14 +5,14 @@
   "start_url": "/index.html",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f8fafc",
-  "theme_color": "#4f46e5",
+  "background_color": "#ffffff",
+  "theme_color": "#0a2b67",
   "orientation": "portrait-primary",
   "icons": [
     {
-      "src": "/assets/karyamitra-logo.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "/assets/karyamitra-logo.png",
+      "sizes": "1024x566",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

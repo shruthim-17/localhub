@@ -26,6 +26,10 @@
       </div>
       <div class="top-actions">
         <a href="home.html" class="icon-btn" title="Back to Home">←</a>
+        <button class="notification-btn" id="openNotificationsBtn" type="button" aria-label="Notifications" title="Notifications">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
+          <span class="notification-badge" id="notifBadge" hidden>0</span>
+        </button>
         <button class="icon-btn" id="logoutBtn" type="button" title="Sign Out">🚪</button>
       </div>
     </header>
@@ -35,13 +39,13 @@
       <div class="profile-identity">
         <div class="profile-name-row">
           <h2 id="profileName">Member</h2>
-          <span class="profile-verified-badge" id="profileVerificationBadge">Account not verified</span>
         </div>
         <p id="profileEmail">member@example.com</p>
       </div>
       <div class="profile-presence" aria-live="polite">
         <span class="presence-dot"></span>
         <strong id="profileStatus">Active member</strong>
+        <span class="profile-verified-badge" id="profileVerificationBadge">Account not verified</span>
         <small id="profileLastSeen">Last seen unavailable</small>
       </div>
     </section>
@@ -72,7 +76,7 @@
             <h2>Phone number</h2>
           </div>
         </div>
-        <p class="tool-copy">Save your phone number to your profile. SMS verification is not required.</p>
+        <p class="tool-copy">Your number is saved immediately. An admin can mark it verified after checking it.</p>
         <div class="phone-verification-form">
           <label for="phoneNumberInput">Phone number</label>
           <div class="phone-input-row">
@@ -141,11 +145,27 @@
           <h2>Help & Support</h2>
         </div>
       </div>
-      <p class="tool-copy">Ask the KaryaMitra assistant about the app, or request a human support agent for a serious issue.</p>
+      <p class="tool-copy">Start a fresh assistant chat, then bring a human support agent into the conversation whenever you need one.</p>
       <div class="help-actions">
         <button class="primary-btn" id="openHelpAssistantBtn" type="button">Ask the assistant</button>
-        <button class="outline-btn" id="requestHumanSupportBtn" type="button">Request human support</button>
-        <button class="outline-btn" id="viewMySupportTicketsBtn" type="button">My Support Tickets</button>
+        <button class="outline-btn" id="viewMySupportTicketsBtn" type="button">Refresh recent chats</button>
+      </div>
+      <div class="ticket-lookup">
+        <label for="trackTicketNumberInput">Track Ticket by Number</label>
+        <div class="ticket-lookup-row">
+          <input id="trackTicketNumberInput" type="text" maxlength="9" placeholder="KM-123456" autocomplete="off" />
+          <button class="outline-btn" id="trackTicketBtn" type="button">Check</button>
+        </div>
+        <p class="otp-verification-status" id="ticketLookupStatus" role="status" aria-live="polite"></p>
+      </div>
+      <div class="recent-help-history">
+        <div class="recent-help-history-heading">
+          <h3>Recent Help Chats & Tickets</h3>
+          <span id="recentHelpHistoryStatus" role="status" aria-live="polite"></span>
+        </div>
+        <div id="recentHelpHistoryList" class="recent-help-history-list">
+          <p class="tool-copy">Loading recent conversations...</p>
+        </div>
       </div>
     </section>
 
