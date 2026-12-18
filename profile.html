@@ -148,7 +148,7 @@
       <p class="tool-copy">Start a fresh assistant chat, then bring a human support agent into the conversation whenever you need one.</p>
       <div class="help-actions">
         <button class="primary-btn" id="openHelpAssistantBtn" type="button">Ask the assistant</button>
-        <button class="outline-btn" id="viewMySupportTicketsBtn" type="button">Refresh recent chats</button>
+        <button class="outline-btn" id="viewAllHelpChatsBtn" type="button">View All Chats →</button>
       </div>
       <div class="ticket-lookup">
         <label for="trackTicketNumberInput">Track Ticket by Number</label>
@@ -160,7 +160,7 @@
       </div>
       <div class="recent-help-history">
         <div class="recent-help-history-heading">
-          <h3>Recent Help Chats & Tickets</h3>
+          <h3>Most Recent Chat</h3>
           <span id="recentHelpHistoryStatus" role="status" aria-live="polite"></span>
         </div>
         <div id="recentHelpHistoryList" class="recent-help-history-list">
@@ -179,16 +179,6 @@
       </div>
 
       <div class="card-grid">
-        <div class="action-card" id="myMessagesCard" role="button" tabindex="0">
-          <div class="action-top">
-            <span class="action-icon">💬</span>
-            <span class="action-badge" id="messageCountBadge">0 UNREAD</span>
-            <h3>My Messages</h3>
-            <p>Open conversations with listing owners and seekers</p>
-          </div>
-          <span class="action-arrow">→</span>
-        </div>
-
         <div class="action-card" id="myRequestsCard">
           <div class="action-top">
             <span class="action-icon">📋</span>
@@ -347,17 +337,17 @@
           <div class="form-group">
             <label>Service Category *</label>
             <select id="serviceCategorySelect" required>
-              <option value="Plumbing">🚰 Plumbing</option>
-              <option value="Cleaning">🧹 Cleaning</option>
-              <option value="Electrical">⚡ Electrical</option>
-              <option value="Carpentry">🪚 Carpentry</option>
-              <option value="Home Repairs">🏠 Home Repairs</option>
-              <option value="Painting">🎨 Painting</option>
-              <option value="Appliance Repair">🔌 Appliance Repair</option>
-              <option value="Pest Control">🐜 Pest Control</option>
-              <option value="Packers & Movers">📦 Packers & Movers</option>
-              <option value="Gardening">🌱 Gardening</option>
-              <option value="Other">🛠️ Other Local Service</option>
+              <option value="Plumbing">Plumbing</option>
+              <option value="Cleaning">Cleaning</option>
+              <option value="Electrical">Electrical</option>
+              <option value="Carpentry">Carpentry</option>
+              <option value="Home Repairs">Home Repairs</option>
+              <option value="Painting">Painting</option>
+              <option value="Appliance Repair">Appliance Repair</option>
+              <option value="Pest Control">Pest Control</option>
+              <option value="Packers & Movers">Packers &amp; Movers</option>
+              <option value="Gardening">Gardening</option>
+              <option value="Other">Other Local Service</option>
             </select>
           </div>
           <div class="form-group">
@@ -408,7 +398,7 @@
         <div class="form-group">
           <label>Post Type / Category *</label>
           <select id="communityCategorySelect" required>
-            <option value="Emergency Help">🚨 Emergency Help (Blood / Medical)</option>
+            <option value="Emergency Help">Emergency Help (Blood / Medical)</option>
             <option value="Help Needed">🙋 Help Needed</option>
             <option value="Notice">📢 Neighborhood Notice</option>
             <option value="Event">🎉 Community Event / Gathering</option>

@@ -52,6 +52,18 @@
       <button class="link-button" id="clearCommunitySearchBtn" type="button" style="padding: 0.2rem 0.6rem; font-size: 0.8rem;">Clear ✕</button>
     </div>
 
+    <section class="quick-filter-section" aria-label="Filter community categories">
+      <div class="quick-filter-row" id="communityCategoryFilters">
+        <button class="quick-filter-chip" type="button" data-filter-value="Emergency Help" aria-pressed="false"><span data-category-icon="Emergency"></span>Emergency Help</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Blood Donor" aria-pressed="false"><span data-category-icon="Blood Donor"></span>Blood Donor</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Lost" aria-pressed="false"><span data-category-icon="Lost & Found"></span>Lost &amp; Found</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Notice" aria-pressed="false"><span data-category-icon="Community Notice"></span>Notice</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Event" aria-pressed="false"><span data-category-icon="Event"></span>Event</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Safety Alert" aria-pressed="false"><span data-category-icon="Safety"></span>Safety Alert</button>
+      </div>
+      <button class="link-button chip-toggle-btn" id="toggleCommunityFiltersBtn" type="button" hidden>View All →</button>
+    </section>
+
     <!-- Neighborhood Buzz Feed (Dynamic) -->
     <section class="section-block">
       <div class="section-header">
@@ -183,17 +195,17 @@
           <div class="form-group">
             <label>Service Category *</label>
             <select id="serviceCategorySelect" required>
-              <option value="Plumbing">🚰 Plumbing</option>
-              <option value="Cleaning">🧹 Cleaning</option>
-              <option value="Electrical">⚡ Electrical</option>
-              <option value="Carpentry">🪚 Carpentry</option>
-              <option value="Home Repairs">🏠 Home Repairs</option>
-              <option value="Painting">🎨 Painting</option>
-              <option value="Appliance Repair">🔌 Appliance Repair</option>
-              <option value="Pest Control">🐜 Pest Control</option>
-              <option value="Packers & Movers">📦 Packers & Movers</option>
-              <option value="Gardening">🌱 Gardening</option>
-              <option value="Other">🛠️ Other Local Service</option>
+              <option value="Plumbing">Plumbing</option>
+              <option value="Cleaning">Cleaning</option>
+              <option value="Electrical">Electrical</option>
+              <option value="Carpentry">Carpentry</option>
+              <option value="Home Repairs">Home Repairs</option>
+              <option value="Painting">Painting</option>
+              <option value="Appliance Repair">Appliance Repair</option>
+              <option value="Pest Control">Pest Control</option>
+              <option value="Packers & Movers">Packers &amp; Movers</option>
+              <option value="Gardening">Gardening</option>
+              <option value="Other">Other Local Service</option>
             </select>
           </div>
           <div class="form-group">
@@ -244,7 +256,7 @@
         <div class="form-group">
           <label>Post Type / Category *</label>
           <select id="communityCategorySelect" required>
-            <option value="Emergency Help">🚨 Emergency Help (Blood / Medical)</option>
+            <option value="Emergency Help">Emergency Help (Blood / Medical)</option>
             <option value="Help Needed">🙋 Help Needed</option>
             <option value="Notice">📢 Neighborhood Notice</option>
             <option value="Event">🎉 Community Event / Gathering</option>

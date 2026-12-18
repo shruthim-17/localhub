@@ -1049,7 +1049,7 @@ function cleanSupportChatHistory(entries) {
   if (!Array.isArray(entries)) return [];
   const history = [];
   let remainingCharacters = 5000;
-  for (const entry of entries.slice(0, 100)) {
+  for (const entry of entries) {
     if (!entry || !['user', 'assistant'].includes(entry.role) || typeof entry.text !== 'string') continue;
     const text = entry.text.trim().slice(0, Math.min(2000, remainingCharacters));
     if (!text) continue;
@@ -1121,6 +1121,7 @@ app.get('/api/support/ticket/:ticketNumber', async (req, res) => {
       status: ticket.status || 'open',
       assignedAgent: ticket.assignedAgent || '',
       issue: ticket.issue || '',
+      chatHistory: ticket.chatHistory || [],
       replies: ticket.replies || [],
       createdAt: ticket.createdAt,
       updatedAt: ticket.updatedAt
@@ -1150,8 +1151,8 @@ app.get('/api/help/my-logs', async (req, res) => {
   const email = normalizeEmail(req.query.email);
   if (!isValidEmail(email)) return res.status(400).json({ success: false, error: 'A valid email address is required.' });
   const logs = mongoReady
-    ? cleanDocuments(await HelpLog.find({ userEmail: email }).sort({ createdAt: -1 }).limit(100))
-    : helpLogRecords.filter(log => normalizeEmail(log.userEmail) === email).slice(0, 100);
+    ? cleanDocuments(await HelpLog.find({ userEmail: email }).sort({ createdAt: -1 }))
+    : helpLogRecords.filter(log => normalizeEmail(log.userEmail) === email).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   res.setHeader('Cache-Control', 'no-store');
   res.json({ success: true, logs });
 });

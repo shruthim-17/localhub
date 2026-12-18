@@ -52,6 +52,20 @@
       <button class="link-button" id="clearWorkSearchBtn" type="button" style="padding: 0.2rem 0.6rem; font-size: 0.8rem;">Clear ✕</button>
     </div>
 
+    <section class="quick-filter-section" aria-label="Filter work categories">
+      <div class="quick-filter-row" id="workCategoryFilters">
+        <button class="quick-filter-chip" type="button" data-filter-value="Delivery Rider" aria-pressed="false"><span data-category-icon="Delivery"></span>Delivery Rider</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Helper" aria-pressed="false"><span data-category-icon="Helper Jobs"></span>Helper Jobs</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Cleaning" aria-pressed="false"><span data-category-icon="Cleaning"></span>Cleaning</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Packaging" aria-pressed="false"><span data-category-icon="Packaging"></span>Packaging</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Driver" aria-pressed="false"><span data-category-icon="Driver"></span>Driver</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Restaurant" aria-pressed="false"><span data-category-icon="Restaurant"></span>Restaurant</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Security" aria-pressed="false"><span data-category-icon="Security"></span>Security</button>
+        <button class="quick-filter-chip" type="button" data-filter-value="Part-Time" aria-pressed="false"><span data-category-icon="Part-Time Work"></span>Part-Time</button>
+      </div>
+      <button class="link-button chip-toggle-btn" id="toggleWorkFiltersBtn" type="button" hidden>View All →</button>
+    </section>
+
     <!-- Availability Toggle Banner -->
     <div class="availability-row">
       <div>
@@ -201,17 +215,17 @@
           <div class="form-group">
             <label>Service Category *</label>
             <select id="serviceCategorySelect" required>
-              <option value="Plumbing">🚰 Plumbing</option>
-              <option value="Cleaning">🧹 Cleaning</option>
-              <option value="Electrical">⚡ Electrical</option>
-              <option value="Carpentry">🪚 Carpentry</option>
-              <option value="Home Repairs">🏠 Home Repairs</option>
-              <option value="Painting">🎨 Painting</option>
-              <option value="Appliance Repair">🔌 Appliance Repair</option>
-              <option value="Pest Control">🐜 Pest Control</option>
-              <option value="Packers & Movers">📦 Packers & Movers</option>
-              <option value="Gardening">🌱 Gardening</option>
-              <option value="Other">🛠️ Other Local Service</option>
+              <option value="Plumbing">Plumbing</option>
+              <option value="Cleaning">Cleaning</option>
+              <option value="Electrical">Electrical</option>
+              <option value="Carpentry">Carpentry</option>
+              <option value="Home Repairs">Home Repairs</option>
+              <option value="Painting">Painting</option>
+              <option value="Appliance Repair">Appliance Repair</option>
+              <option value="Pest Control">Pest Control</option>
+              <option value="Packers & Movers">Packers &amp; Movers</option>
+              <option value="Gardening">Gardening</option>
+              <option value="Other">Other Local Service</option>
             </select>
           </div>
           <div class="form-group">
@@ -262,7 +276,7 @@
         <div class="form-group">
           <label>Post Type / Category *</label>
           <select id="communityCategorySelect" required>
-            <option value="Emergency Help">🚨 Emergency Help (Blood / Medical)</option>
+            <option value="Emergency Help">Emergency Help (Blood / Medical)</option>
             <option value="Help Needed">🙋 Help Needed</option>
             <option value="Notice">📢 Neighborhood Notice</option>
             <option value="Event">🎉 Community Event / Gathering</option>

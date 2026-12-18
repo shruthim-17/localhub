@@ -55,12 +55,13 @@
 
     <!-- Quick Search Suggestion Tags -->
     <div class="search-suggestions">
-      <span class="suggestion-chip" data-search="Plumber">🚰 Plumber</span>
-      <span class="suggestion-chip" data-search="Electrician">⚡ Electrician</span>
-      <span class="suggestion-chip" data-search="Cleaning">🧹 Deep Cleaning</span>
-      <span class="suggestion-chip" data-search="Delivery">🛵 Delivery Rider</span>
-      <span class="suggestion-chip" data-search="Helper">💼 Helper Jobs</span>
-      <span class="suggestion-chip" data-search="Blood">🚨 Blood Donors</span>
+      <button class="suggestion-chip" type="button" data-search="Plumber"><span data-category-icon="Plumbing"></span> Plumber</button>
+      <button class="suggestion-chip" type="button" data-search="Electrician"><span data-category-icon="Electrical"></span> Electrician</button>
+      <button class="suggestion-chip" type="button" data-search="Cleaning"><span data-category-icon="Cleaning"></span> Deep Cleaning</button>
+      <button class="suggestion-chip" type="button" data-search="Delivery"><span data-category-icon="Delivery"></span> Delivery Rider</button>
+      <button class="suggestion-chip" type="button" data-search="Helper"><span data-category-icon="Helper jobs"></span> Helper Jobs</button>
+      <button class="suggestion-chip" type="button" data-search="Blood"><span data-category-icon="Blood Donor"></span> Blood Donors</button>
+      <button class="link-button chip-toggle-btn" id="toggleSuggestionChipsBtn" type="button" hidden>View All →</button>
     </div>
 
     <!-- Search Feedback Banner (Appears when searching) -->
@@ -73,7 +74,7 @@
     <section class="purpose-grid" id="homePurposeGrid">
       <a href="services.html" class="purpose-card service-card">
         <div class="purpose-top">
-          <div class="purpose-icon">🛠️</div>
+          <div class="purpose-icon" data-category-icon="Home Repairs"></div>
           <span class="purpose-badge">PROS NEARBY</span>
         </div>
         <div>
@@ -85,7 +86,7 @@
 
       <a href="work.html" class="purpose-card work-card">
         <div class="purpose-top">
-          <div class="purpose-icon">💼</div>
+          <div class="purpose-icon" data-category-icon="Helper Work"></div>
           <span class="purpose-badge">GIGS & SHIFTS</span>
         </div>
         <div>
@@ -97,7 +98,7 @@
 
       <a href="community.html" class="purpose-card community-card">
         <div class="purpose-top">
-          <div class="purpose-icon">🤝</div>
+          <div class="purpose-icon" data-category-icon="Community Notice"></div>
           <span class="purpose-badge">NEIGHBORHOOD</span>
         </div>
         <div>
@@ -303,17 +304,17 @@
           <div class="form-group">
             <label>Service Category *</label>
             <select id="serviceCategorySelect" required>
-              <option value="Plumbing">🚰 Plumbing</option>
-              <option value="Cleaning">🧹 Cleaning</option>
-              <option value="Electrical">⚡ Electrical</option>
-              <option value="Carpentry">🪚 Carpentry</option>
-              <option value="Home Repairs">🏠 Home Repairs</option>
-              <option value="Painting">🎨 Painting</option>
-              <option value="Appliance Repair">🔌 Appliance Repair</option>
-              <option value="Pest Control">🐜 Pest Control</option>
-              <option value="Packers & Movers">📦 Packers & Movers</option>
-              <option value="Gardening">🌱 Gardening</option>
-              <option value="Other">🛠️ Other Local Service</option>
+              <option value="Plumbing">Plumbing</option>
+              <option value="Cleaning">Cleaning</option>
+              <option value="Electrical">Electrical</option>
+              <option value="Carpentry">Carpentry</option>
+              <option value="Home Repairs">Home Repairs</option>
+              <option value="Painting">Painting</option>
+              <option value="Appliance Repair">Appliance Repair</option>
+              <option value="Pest Control">Pest Control</option>
+              <option value="Packers & Movers">Packers &amp; Movers</option>
+              <option value="Gardening">Gardening</option>
+              <option value="Other">Other Local Service</option>
             </select>
           </div>
           <div class="form-group">
@@ -364,7 +365,7 @@
         <div class="form-group">
           <label>Post Type / Category *</label>
           <select id="communityCategorySelect" required>
-            <option value="Emergency Help">🚨 Emergency Help (Blood / Medical)</option>
+            <option value="Emergency Help">Emergency Help (Blood / Medical)</option>
             <option value="Help Needed">🙋 Help Needed</option>
             <option value="Notice">📢 Neighborhood Notice</option>
             <option value="Event">🎉 Community Event / Gathering</option>

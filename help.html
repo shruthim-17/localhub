@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#4f46e5" />
+  <link rel="manifest" href="manifest.json" />
+  <title>KaryaMitra — Help & Support</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="ambient-bg">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <main class="page-shell help-page-shell">
+    <header class="page-topbar">
+      <div class="help-page-title">
+        <a href="profile.html" class="icon-btn" aria-label="Back to Profile" title="Back to Profile">←</a>
+        <div>
+          <p class="eyebrow">KARYAMITRA ASSISTANT</p>
+          <h1>Help &amp; Support</h1>
+        </div>
+      </div>
+      <button class="outline-btn" id="openAllHelpChatsBtn" type="button">View All Chats</button>
+    </header>
+
+    <p class="help-page-intro">Ask a question and continue the conversation. If you need a person, bring a human support agent into this chat.</p>
+    <p class="otp-verification-status" id="helpPageStatus" role="status" aria-live="polite"></p>
+
+    <section class="help-chat-page-card" id="helpChatPage" aria-label="Help chat">
+      <div class="chat-messages help-page-messages" id="helpPageChatMessages" aria-live="polite"></div>
+      <form class="chat-compose help-page-compose" id="helpPageChatForm">
+        <textarea id="helpPageInput" maxlength="1500" aria-label="Ask the assistant" placeholder="Type your question..." required></textarea>
+        <button class="primary-btn" id="helpPageSendBtn" type="submit">Ask</button>
+      </form>
+      <button class="outline-btn help-escalate-btn" id="helpPageEscalateBtn" type="button" hidden>🙋 Not satisfied? Talk to Human Agent</button>
+
+      <section class="help-ticket-panel" id="helpTicketPanel" hidden>
+        <div class="help-ticket-heading">
+          <div>
+            <p class="eyebrow">HUMAN SUPPORT</p>
+            <h2>Ticket <span id="helpTicketNumber"></span></h2>
+          </div>
+          <button class="outline-btn sm-btn" id="helpTicketCopyBtn" type="button" hidden>Copy Ticket Number</button>
+        </div>
+        <p class="tool-copy" id="helpTicketNotice">A human agent has been notified. Reply here to add details or continue the conversation.</p>
+        <div class="chat-messages help-ticket-messages" id="helpTicketMessages" aria-live="polite"></div>
+        <form class="chat-compose help-page-compose" id="helpTicketReplyForm">
+          <textarea id="helpTicketReplyInput" maxlength="5000" aria-label="Reply to human support" placeholder="Reply to your support agent..." required></textarea>
+          <button class="primary-btn" type="submit">Send reply</button>
+        </form>
+      </section>
+    </section>
+
+    <section class="ticket-lookup help-page-ticket-lookup" aria-label="Track a support ticket">
+      <label for="helpTrackTicketInput">Track Ticket by Number</label>
+      <div class="ticket-lookup-row">
+        <input id="helpTrackTicketInput" type="text" maxlength="9" placeholder="KM-123456" autocomplete="off" />
+        <button class="outline-btn" id="helpTrackTicketBtn" type="button">Check</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>

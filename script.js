@@ -4,6 +4,17 @@
 
 const isCapacitorNative = window.Capacitor?.isNativePlatform?.() || window.location.protocol === 'capacitor:';
 const API_BASE = isCapacitorNative ? 'https://karyamitra-preview.netlify.app/api' : '/api';
+const entryPageName = window.location.pathname.split('/').pop().toLowerCase();
+let redirectStoredUserToHome = false;
+if (entryPageName === '' || entryPageName === 'index.html' || entryPageName === 'splash.html') {
+  try {
+    const storedUser = JSON.parse(localStorage.getItem('karyamitraUser') || 'null');
+    redirectStoredUserToHome = Boolean(storedUser && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(storedUser.email || '')));
+  } catch (error) {
+    redirectStoredUserToHome = false;
+  }
+  if (redirectStoredUserToHome) window.location.replace('home.html');
+}
 const translationCache = new Map();
 const originalTextByNode = new WeakMap();
 let translationObserver = null;
@@ -14,7 +25,6 @@ let translationBlockedUntil = Number(localStorage.getItem('karyamitraTranslation
 
 function getAppLanguage() {
   return localStorage.getItem('karyamitraLanguage')
-    || sessionStorage.getItem('karyamitraLanguage')
     || getCurrentUser().language
     || 'en-US';
 }
@@ -543,11 +553,6 @@ async function openListingChat(conversation) {
           </article>`).join('')
       : '<p class="tool-copy">Start the conversation with a message.</p>';
     container.scrollTop = container.scrollHeight;
-    const messageBadge = document.getElementById('messageCountBadge');
-    if (messageBadge) {
-      const inbox = await fetchJson('/messages/threads?email=' + encodeURIComponent(user.email));
-      if (inbox && inbox.success) messageBadge.textContent = (inbox.totalUnread || 0) + ' UNREAD';
-    }
     return data;
   };
   showCustomModal('💬 ' + escapeHtml(conversation.listingTitle || 'Direct message'), `
@@ -611,6 +616,33 @@ async function loadMySupportTickets(email) {
   return data.requests || [];
 }
 
+function getTicketTranscript(ticket) {
+  if (Array.isArray(ticket.chatHistory) && ticket.chatHistory.length) {
+    return ticket.chatHistory.filter(entry => entry && entry.text).map(entry => ({
+      role: entry.role === 'assistant' ? 'assistant' : 'user',
+      text: String(entry.text),
+      createdAt: entry.createdAt || ticket.createdAt
+    }));
+  }
+  const issue = String(ticket.issue || '');
+  const transcript = [];
+  const parts = issue.split(/\n{2,}/);
+  parts.forEach(part => {
+    const match = part.match(/^(You|Assistant):\s*\n?([\s\S]*)$/i);
+    if (match) transcript.push({ role: match[1].toLowerCase() === 'assistant' ? 'assistant' : 'user', text: match[2] });
+  });
+  return transcript.length ? transcript : (issue ? [{ role: 'user', text: issue }] : []);
+}
+
+function renderConversationTranscript(entries) {
+  return entries.map(entry => `
+    <article class="chat-message ${entry.role === 'user' ? 'chat-message-own' : ''}">
+      <strong>${entry.role === 'user' ? 'You' : 'KaryaMitra Assistant'}</strong>
+      <p class="chat-prewrap">${escapeHtml(entry.text)}</p>
+      ${entry.createdAt ? `<small>${escapeHtml(formatActivityTime(entry.createdAt))}</small>` : ''}
+    </article>`).join('');
+}
+
 async function openSupportTicketChat(ticketRef) {
   const user = getCurrentUser();
   if (!user.email) {
@@ -641,7 +673,7 @@ async function openSupportTicketChat(ticketRef) {
     .filter(reply => reply.senderRole === 'agent')
     .reduce((latest, reply) => Math.max(latest, new Date(reply.createdAt || 0).getTime() || 0), 0);
   localStorage.setItem(getSupportReadStorageKey(ticket.id), String(latestAgentReply));
-  const issue = String(ticket.issue || '');
+  const transcript = renderConversationTranscript(getTicketTranscript(ticket));
   const replies = (ticket.replies || []).map(reply => `
     <article class="chat-message ${reply.senderRole === 'user' ? 'chat-message-own' : ''}">
       <strong>${escapeHtml(reply.senderName || (reply.senderRole === 'agent' ? 'Support Agent' : 'You'))}</strong>
@@ -655,10 +687,7 @@ async function openSupportTicketChat(ticketRef) {
         <span>${ticket.assignedAgent ? 'Assigned to ' + escapeHtml(ticket.assignedAgent) : 'Waiting for an agent'} · ${escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6)))}</span>
       </div>
       <div class="chat-messages support-chat-messages">
-        <article class="chat-message chat-message-own">
-          <strong>Your conversation with the assistant</strong>
-          <p class="chat-prewrap">${escapeHtml(issue)}</p>
-        </article>
+        ${transcript || '<p class="tool-copy">No chat transcript was saved for this ticket.</p>'}
         ${replies || '<p class="tool-copy">A human agent has been notified. Replies will appear here.</p>'}
       </div>
       <form class="chat-compose" id="supportTicketReplyForm">
@@ -689,49 +718,95 @@ async function openSupportTicketChat(ticketRef) {
   setupNotifications();
 }
 
-async function openPastSupportChats() {
-  const user = getCurrentUser();
-  if (!user.email) {
-    alert('Sign in to view your support chats.');
-    return;
+async function loadHelpHistoryData(email) {
+  const [ticketData, helpData] = await Promise.all([
+    fetchJson('/support/my-requests?email=' + encodeURIComponent(email)),
+    fetchJson('/help/my-logs?email=' + encodeURIComponent(email))
+  ]);
+  if (!ticketData || !ticketData.success || !helpData || !helpData.success) {
+    throw new Error((ticketData && ticketData.error) || (helpData && helpData.error) || 'Help history could not be loaded.');
   }
-  let tickets;
-  try {
-    tickets = await loadMySupportTickets(user.email);
-  } catch (error) {
-    alert(error.message);
-    return;
-  }
-  const ticketCards = tickets.length ? tickets.map(ticket => {
+  const tickets = ticketData.requests || [];
+  const helpGroups = new Map();
+  (helpData.logs || []).forEach(log => {
+    const key = log.chatId || 'legacy-' + log.id;
+    const group = helpGroups.get(key) || { type: 'help', chatId: log.chatId || '', logs: [], timestamp: 0 };
+    group.logs.push(log);
+    group.timestamp = Math.max(group.timestamp, new Date(log.createdAt || 0).getTime() || 0);
+    helpGroups.set(key, group);
+  });
+  const helpChats = Array.from(helpGroups.values()).map(group => ({
+    ...group,
+    logs: group.logs.sort((left, right) => new Date(left.createdAt || 0) - new Date(right.createdAt || 0))
+  }));
+  return [
+    ...tickets.map(ticket => ({
+      type: 'ticket',
+      ticket,
+      timestamp: new Date(ticket.updatedAt || ticket.createdAt || 0).getTime() || 0
+    })),
+    ...helpChats
+  ].sort((left, right) => right.timestamp - left.timestamp);
+}
+
+function renderHelpHistoryEntry(entry, index) {
+  if (entry.type === 'ticket') {
+    const ticket = entry.ticket;
+    const ticketNumber = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
     const latestReply = (ticket.replies || []).slice(-1)[0];
     const unreadAgentReply = (ticket.replies || []).some(reply => {
       if (reply.senderRole !== 'agent') return false;
       const lastReadAt = Number(localStorage.getItem(getSupportReadStorageKey(ticket.id)) || 0);
       return (new Date(reply.createdAt || 0).getTime() || 0) > lastReadAt;
     });
-    return `<button type="button" class="past-support-chat ${unreadAgentReply ? 'is-unread' : ''}" data-ticket-number="${escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6)))}">
-      <span class="past-support-chat-heading"><strong>${escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6)))}</strong><span>${escapeHtml(ticket.status || 'open')}</span></span>
-      <span class="past-support-chat-preview">${escapeHtml(latestReply ? latestReply.message : ticket.issue).slice(0, 180)}</span>
-      <small>${ticket.assignedAgent ? 'Agent: ' + escapeHtml(ticket.assignedAgent) : 'Waiting for an agent'} · ${escapeHtml(formatActivityTime(ticket.updatedAt || ticket.createdAt))}</small>
+    const previewText = latestReply ? latestReply.message : ((getTicketTranscript(ticket)[0] || {}).text || ticket.issue || 'Support conversation');
+    return `<button type="button" class="recent-help-entry ${unreadAgentReply ? 'is-unread' : ''}" data-history-type="ticket" data-ticket-number="${escapeHtml(ticketNumber)}">
+      <span class="recent-help-entry-heading"><strong>${escapeHtml(ticketNumber)}</strong><span class="recent-help-status">${escapeHtml(ticket.status || 'open')}</span></span>
+      <span class="recent-help-entry-preview">${escapeHtml(String(previewText).slice(0, 140))}</span>
+      <small>${ticket.assignedAgent ? 'Agent: ' + escapeHtml(ticket.assignedAgent) : 'Waiting for an agent'} · ${escapeHtml(formatActivityTime(entry.timestamp))}</small>
     </button>`;
-  }).join('') : '<p class="tool-copy">You do not have any past support chats yet.</p>';
-  showCustomModal('🧑‍💼 Past Support Chats', `<div class="past-support-chat-list">${ticketCards}</div>`);
-  document.querySelectorAll('.past-support-chat').forEach(button => button.addEventListener('click', () => {
-    openSupportTicketChat(button.dataset.ticketNumber);
+  }
+  const lastLog = entry.logs[entry.logs.length - 1];
+  return `<button type="button" class="recent-help-entry" data-history-type="help" data-history-index="${index}" data-chat-id="${escapeHtml(entry.chatId)}">
+    <span class="recent-help-entry-heading"><strong>AI Help Chat</strong><small>${escapeHtml(formatActivityTime(entry.timestamp))}</small></span>
+    <span class="recent-help-entry-preview">${escapeHtml(entry.logs[0].question || '')}</span>
+    <small>${entry.logs.length} question${entry.logs.length === 1 ? '' : 's'} · ${escapeHtml(String(lastLog.answer || '').slice(0, 100))}</small>
+  </button>`;
+}
+
+async function openAllHelpChats() {
+  const user = getCurrentUser();
+  if (!user.email) {
+    alert('Sign in to view your help history.');
+    return;
+  }
+  let entries;
+  try {
+    entries = await loadHelpHistoryData(user.email);
+  } catch (error) {
+    alert(error.message);
+    return;
+  }
+  const historyList = entries.length
+    ? entries.map((entry, index) => renderHelpHistoryEntry(entry, index)).join('')
+    : '<p class="tool-copy">No AI help chats or support tickets yet.</p>';
+  showCustomModal('💬 All Help Chats', `<div class="past-support-chat-list">${historyList}</div>`);
+  document.querySelectorAll('.recent-help-entry').forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.historyType === 'ticket') {
+      openSupportTicketChat(button.dataset.ticketNumber);
+      return;
+    }
+    const entry = entries[Number(button.dataset.historyIndex)];
+    if (entry) openHelpLogChat(entry.logs);
   }));
 }
 
 async function openHelpLogChat(logs) {
-  const conversation = logs.flatMap(log => [
+  const conversation = [...logs].sort((left, right) => new Date(left.createdAt || 0) - new Date(right.createdAt || 0)).flatMap(log => [
     { role: 'user', text: log.question },
-    { role: 'assistant', text: log.answer }
+    { role: 'assistant', text: log.answer, createdAt: log.createdAt }
   ]);
-  const transcript = conversation.map(entry => `
-    <article class="chat-message ${entry.role === 'user' ? 'chat-message-own' : ''}">
-      <strong>${entry.role === 'user' ? 'You' : 'KaryaMitra Assistant'}</strong>
-      <p class="chat-prewrap">${escapeHtml(entry.text)}</p>
-    </article>`).join('');
-  showCustomModal('💬 Recent AI Help Chat', `<div class="chat-messages">${transcript}</div>`);
+  showCustomModal('💬 AI Help Chat', `<div class="chat-messages">${renderConversationTranscript(conversation)}</div>`);
 }
 
 async function loadRecentHelpHistory() {
@@ -744,52 +819,20 @@ async function loadRecentHelpHistory() {
     return;
   }
   if (status) status.textContent = 'Loading...';
-  const [ticketData, helpData] = await Promise.all([
-    fetchJson('/support/my-requests?email=' + encodeURIComponent(user.email)),
-    fetchJson('/help/my-logs?email=' + encodeURIComponent(user.email))
-  ]);
-  if (!ticketData || !ticketData.success || !helpData || !helpData.success) {
+  let entries;
+  try {
+    entries = await loadHelpHistoryData(user.email);
+  } catch (error) {
     if (status) status.textContent = 'Unable to refresh';
     list.innerHTML = '<p class="tool-copy">Recent help history could not be loaded. Please try again.</p>';
     return;
   }
-  const tickets = (ticketData.requests || []).slice(0, 10).map(ticket => ({
-    type: 'ticket',
-    ticket,
-    timestamp: new Date(ticket.updatedAt || ticket.createdAt || 0).getTime() || 0
-  }));
-  const helpGroups = new Map();
-  (helpData.logs || []).forEach(log => {
-    const key = log.chatId || 'legacy-' + log.id;
-    const group = helpGroups.get(key) || { type: 'help', logs: [], timestamp: 0 };
-    group.logs.push(log);
-    group.timestamp = Math.max(group.timestamp, new Date(log.createdAt || 0).getTime() || 0);
-    helpGroups.set(key, group);
-  });
-  const helpChats = Array.from(helpGroups.values())
-    .map(group => ({ ...group, logs: group.logs.sort((left, right) => new Date(left.createdAt || 0) - new Date(right.createdAt || 0)) }))
-    .sort((left, right) => right.timestamp - left.timestamp)
-    .slice(0, 10);
-  const entries = [...tickets, ...helpChats].sort((left, right) => right.timestamp - left.timestamp).slice(0, 15);
-  list.innerHTML = entries.length ? entries.map((entry, index) => {
-    if (entry.type === 'ticket') {
-      const ticket = entry.ticket;
-      const ticketNumber = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
-      const lastReply = (ticket.replies || []).slice(-1)[0];
-      return `<button type="button" class="recent-help-entry" data-history-type="ticket" data-ticket-number="${escapeHtml(ticketNumber)}">
-        <span class="recent-help-entry-heading"><strong>${escapeHtml(ticketNumber)}</strong><span class="recent-help-status">${escapeHtml(ticket.status || 'open')}</span></span>
-        <span class="recent-help-entry-preview">${escapeHtml(lastReply ? lastReply.message : ticket.issue).slice(0, 140)}</span>
-        <small>${ticket.assignedAgent ? 'Agent: ' + escapeHtml(ticket.assignedAgent) : 'Waiting for an agent'} · ${escapeHtml(formatActivityTime(entry.timestamp))}</small>
-      </button>`;
-    }
-    return `<button type="button" class="recent-help-entry" data-history-type="help" data-history-index="${index}">
-      <span class="recent-help-entry-heading"><strong>AI Help Chat</strong><small>${escapeHtml(formatActivityTime(entry.timestamp))}</small></span>
-      <span class="recent-help-entry-preview">${escapeHtml(entry.logs[0].question).slice(0, 140)}</span>
-      <small>${entry.logs.length} question${entry.logs.length === 1 ? '' : 's'}</small>
-    </button>`;
-  }).join('') : '<p class="tool-copy">No recent help chats or support tickets yet.</p>';
-  if (status) status.textContent = entries.length ? '' : 'No recent activity';
-  document.querySelectorAll('.recent-help-entry').forEach(button => button.addEventListener('click', () => {
+  const recentEntry = entries[0];
+  list.innerHTML = recentEntry
+    ? renderHelpHistoryEntry(recentEntry, 0)
+    : '<p class="tool-copy">No recent help chats or support tickets yet.</p>';
+  if (status) status.textContent = recentEntry ? '' : 'No recent activity';
+  list.querySelectorAll('.recent-help-entry').forEach(button => button.addEventListener('click', () => {
     if (button.dataset.historyType === 'ticket') {
       openSupportTicketChat(button.dataset.ticketNumber);
       return;
@@ -800,112 +843,152 @@ async function loadRecentHelpHistory() {
 }
 
 function openHelpAssistantChat() {
+  window.location.href = 'help.html';
+}
+
+async function initHelpPage() {
+  const user = getCurrentUser();
+  if (!user.email) {
+    window.location.replace('index.html');
+    return;
+  }
+  const messages = document.getElementById('helpPageChatMessages');
+  const form = document.getElementById('helpPageChatForm');
+  const input = document.getElementById('helpPageInput');
+  const sendButton = document.getElementById('helpPageSendBtn');
+  const escalateButton = document.getElementById('helpPageEscalateBtn');
+  const ticketPanel = document.getElementById('helpTicketPanel');
+  const ticketMessages = document.getElementById('helpTicketMessages');
+  const ticketReplyForm = document.getElementById('helpTicketReplyForm');
+  const ticketReplyInput = document.getElementById('helpTicketReplyInput');
+  const ticketCopyButton = document.getElementById('helpTicketCopyBtn');
+  const ticketNumberLabel = document.getElementById('helpTicketNumber');
+  const ticketNotice = document.getElementById('helpTicketNotice');
   const conversation = [];
-  let escalated = false;
-  const chatId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-  showCustomModal('❔ Help & Support', `
-    <div class="help-chat-dialog">
-      <p class="tool-copy">Ask the assistant anything about KaryaMitra. Your questions and answers stay in this chat.</p>
-      <div class="chat-messages help-chat-messages" id="helpChatMessages" aria-live="polite">
-        <article class="chat-message"><strong>KaryaMitra Assistant</strong><p>Hi! What can I help you with?</p></article>
-      </div>
-      <form class="chat-compose" id="helpChatForm">
-        <textarea id="helpChatInput" maxlength="1500" aria-label="Ask the assistant" placeholder="Type your question..." required></textarea>
-        <button class="primary-btn" id="askHelpChatBtn" type="submit">Ask</button>
-      </form>
-      <button class="outline-btn support-history-link" id="pastSupportChatsFromHelpBtn" type="button">View Past Support Chats</button>
-    </div>
-  `);
+  let chatId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  let supportTicket = null;
+  let ticketRefreshTimer = null;
+
   const renderConversation = () => {
-    const container = document.getElementById('helpChatMessages');
-    if (!container) return;
-    container.innerHTML = '<article class="chat-message"><strong>KaryaMitra Assistant</strong><p>Hi! What can I help you with?</p></article>'
-      + conversation.map((entry, index) => `
-        <article class="chat-message ${entry.role === 'user' ? 'chat-message-own' : ''}">
-          <strong>${entry.role === 'user' ? 'You' : 'KaryaMitra Assistant'}</strong>
-          <p class="chat-prewrap">${escapeHtml(entry.text)}</p>
-          ${entry.ticketNumber
-            ? `<div class="ticket-number-copy-row"><strong>Ticket Number: ${escapeHtml(entry.ticketNumber)}</strong><button class="outline-btn sm-btn ticket-number-copy" type="button" data-ticket-number="${escapeHtml(entry.ticketNumber)}">Copy</button></div>` : ''}
-          ${entry.role === 'assistant' && !entry.pending && index === conversation.length - 1 && !escalated
-            ? '<button class="outline-btn sm-btn escalate-support-btn" type="button">🙋 Not satisfied? Talk to Human Agent</button>' : ''}
-        </article>`).join('');
-    container.scrollTop = container.scrollHeight;
-    const escalateButton = container.querySelector('.escalate-support-btn');
-    if (escalateButton) escalateButton.addEventListener('click', escalateConversation);
-    container.querySelectorAll('.ticket-number-copy').forEach(button => button.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(button.dataset.ticketNumber);
-        button.textContent = 'Copied';
-      } catch (error) {
-        window.prompt('Copy your ticket number:', button.dataset.ticketNumber);
-      }
-    }));
+    if (!messages) return;
+    messages.innerHTML = conversation.length
+      ? renderConversationTranscript(conversation.filter(entry => !entry.ticketNumber))
+      : '<p class="help-empty-state">Ask a question to start a new conversation with the KaryaMitra Assistant.</p>';
+    messages.scrollTop = messages.scrollHeight;
+    const hasAnswer = conversation.some(entry => entry.role === 'assistant' && !entry.pending && !entry.ticketNumber);
+    if (escalateButton) escalateButton.hidden = !hasAnswer || Boolean(supportTicket);
   };
+
+  const renderTicket = ticket => {
+    supportTicket = ticket;
+    if (!ticketPanel) return;
+    ticketPanel.hidden = false;
+    if (ticketNumberLabel) ticketNumberLabel.textContent = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
+    if (ticketCopyButton) ticketCopyButton.hidden = false;
+    if (ticketNotice) {
+      ticketNotice.textContent = 'A human agent has been notified. Reply here to add details or continue the conversation.';
+    }
+    const transcript = getTicketTranscript(ticket).map(entry => ({
+      ...entry,
+      senderName: entry.role === 'assistant' ? 'KaryaMitra Assistant' : (user.name || 'You')
+    }));
+    const transcriptMarkup = transcript.map(entry => `
+      <article class="chat-message ${entry.role === 'user' ? 'chat-message-own' : ''}">
+        <strong>${escapeHtml(entry.senderName)}</strong>
+        <p class="chat-prewrap">${escapeHtml(entry.text)}</p>
+        ${entry.createdAt ? `<small>${escapeHtml(formatActivityTime(entry.createdAt))}</small>` : ''}
+      </article>`).join('');
+    const repliesMarkup = (ticket.replies || []).map(reply => `
+      <article class="chat-message ${reply.senderRole === 'user' ? 'chat-message-own' : ''}">
+        <strong>${escapeHtml(reply.senderName || (reply.senderRole === 'agent' ? 'Support Agent' : user.name || 'You'))}</strong>
+        <p class="chat-prewrap">${escapeHtml(reply.message)}</p>
+        <small>${escapeHtml(formatActivityTime(reply.createdAt))}</small>
+      </article>`).join('');
+    if (ticketMessages) {
+      ticketMessages.innerHTML = `
+        <div class="support-chat-meta"><span class="support-status-chip">${escapeHtml(ticket.status || 'open')}</span><span>${ticket.assignedAgent ? 'Assigned to ' + escapeHtml(ticket.assignedAgent) : 'Waiting for an agent'}</span></div>
+        ${transcriptMarkup || '<p class="tool-copy">No chat transcript was saved.</p>'}
+        ${repliesMarkup || '<p class="tool-copy">There are no human-agent replies yet.</p>'}`;
+      ticketMessages.scrollTop = ticketMessages.scrollHeight;
+    }
+    if (form) form.hidden = true;
+    if (escalateButton) escalateButton.hidden = true;
+  };
+
+  const refreshTicket = async () => {
+    if (!supportTicket || !supportTicket.ticketNumber) return;
+    const result = await fetchJson('/support/ticket/' + encodeURIComponent(supportTicket.ticketNumber));
+    if (result && result.success) renderTicket(result.ticket);
+  };
+
+  const openTicket = async ticketNumber => {
+    const result = await fetchJson('/support/ticket/' + encodeURIComponent(ticketNumber));
+    if (!result || !result.success) {
+      const status = document.getElementById('helpPageStatus');
+      if (status) status.textContent = (result && result.error) || 'Ticket lookup failed.';
+      return;
+    }
+    renderTicket(result.ticket);
+    if (ticketRefreshTimer) clearInterval(ticketRefreshTimer);
+    ticketRefreshTimer = setInterval(refreshTicket, 10000);
+  };
+
   const escalateConversation = async () => {
-    const user = getCurrentUser();
-    if (!user.email) {
-      alert('Sign in before requesting a human support agent.');
-      return;
-    }
-    const transcript = conversation.map(entry => (entry.role === 'user' ? 'You' : 'Assistant') + ':\n' + entry.text).join('\n\n');
+    const transcriptEntries = conversation.filter(entry => !entry.pending && !entry.ticketNumber);
+    if (!transcriptEntries.length) return;
+    const transcript = transcriptEntries.map(entry => (entry.role === 'user' ? 'You' : 'Assistant') + ':\n' + entry.text).join('\n\n');
     if (transcript.length > 5000) {
-      alert('This conversation is too long to escalate as one ticket. Please open a new chat and share the key details.');
+      alert('This conversation is too long to escalate as one ticket. Please start a new chat and share the key details.');
       return;
     }
-    const button = document.querySelector('.escalate-support-btn');
-    if (button) {
-      button.disabled = true;
-      button.textContent = 'Notifying a human agent...';
+    if (escalateButton) {
+      escalateButton.disabled = true;
+      escalateButton.textContent = 'Notifying a human agent...';
     }
     const result = await fetchJson('/support/request', {
       method: 'POST',
       body: JSON.stringify({
         issue: transcript,
-        chatHistory: conversation.filter(entry => !entry.pending).map(entry => ({ role: entry.role, text: entry.text })),
+        chatHistory: transcriptEntries.map(entry => ({ role: entry.role, text: entry.text })),
         email: user.email,
         name: user.name || 'Member',
         language: getAppLanguage()
       })
     });
     if (!result || !result.success) {
-      if (button) {
-        button.disabled = false;
-        button.textContent = '🙋 Not satisfied? Talk to Human Agent';
+      if (escalateButton) {
+        escalateButton.disabled = false;
+        escalateButton.textContent = '🙋 Not satisfied? Talk to Human Agent';
       }
       alert((result && result.error) || 'Your support request could not be sent.');
       return;
     }
-    escalated = true;
     const ticketNumber = result.ticketNumber || ('KM-' + String(result.requestId).slice(-6));
-    conversation.push({
-      role: 'assistant',
-      text: 'A human agent has been notified. Your support ticket number is ' + ticketNumber + '.',
-      ticketNumber
-    });
-    renderConversation();
+    if (ticketNotice) ticketNotice.textContent = 'A human agent has been notified. Your ticket number is ' + ticketNumber + '.';
+    if (ticketCopyButton) ticketCopyButton.hidden = false;
+    await openTicket(ticketNumber);
     announceVoiceAction('A human support agent has been notified.');
     setupNotifications();
     loadRecentHelpHistory();
   };
-  const form = document.getElementById('helpChatForm');
+
   if (form) form.addEventListener('submit', async event => {
     event.preventDefault();
-    const input = document.getElementById('helpChatInput');
     const question = input ? input.value.trim() : '';
     if (!question) return;
-    const submitButton = document.getElementById('askHelpChatBtn');
     conversation.push({ role: 'user', text: question });
     conversation.push({ role: 'assistant', text: 'Thinking...', pending: true });
-    input.value = '';
-    input.disabled = true;
-    if (submitButton) submitButton.disabled = true;
+    if (input) {
+      input.value = '';
+      input.disabled = true;
+    }
+    if (sendButton) sendButton.disabled = true;
     renderConversation();
-    const user = getCurrentUser();
     let response;
     try {
       const data = await fetchJson('/help', {
         method: 'POST',
-        body: JSON.stringify({ question, email: user.email || '', name: user.name || '', chatId })
+        body: JSON.stringify({ question, email: user.email, name: user.name || '', chatId })
       });
       response = data && data.answer
         ? await translateText(data.answer)
@@ -916,14 +999,92 @@ function openHelpAssistantChat() {
     }
     conversation[conversation.length - 1].text = response;
     conversation[conversation.length - 1].pending = false;
-    input.disabled = false;
-    if (submitButton) submitButton.disabled = false;
+    if (input) {
+      input.disabled = false;
+      input.focus();
+    }
+    if (sendButton) sendButton.disabled = false;
     renderConversation();
     announceVoiceAction(response);
     loadRecentHelpHistory();
   });
-  const pastButton = document.getElementById('pastSupportChatsFromHelpBtn');
-  if (pastButton) pastButton.addEventListener('click', openPastSupportChats);
+
+  if (escalateButton) escalateButton.addEventListener('click', escalateConversation);
+  if (ticketCopyButton) ticketCopyButton.addEventListener('click', async () => {
+    const value = ticketNumberLabel ? ticketNumberLabel.textContent : '';
+    try {
+      await navigator.clipboard.writeText(value);
+      ticketCopyButton.textContent = 'Copied';
+    } catch (error) {
+      window.prompt('Copy your ticket number:', value);
+    }
+  });
+  if (ticketReplyForm) ticketReplyForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const message = ticketReplyInput ? ticketReplyInput.value.trim() : '';
+    if (!supportTicket || !message) return;
+    const submitButton = ticketReplyForm.querySelector('button[type="submit"]');
+    if (submitButton) submitButton.disabled = true;
+    const result = await fetchJson('/support/requests/' + encodeURIComponent(supportTicket.id) + '/reply', {
+      method: 'POST',
+      body: JSON.stringify({ email: user.email, name: user.name || 'Member', message })
+    });
+    if (!result || !result.success) {
+      if (submitButton) submitButton.disabled = false;
+      alert((result && result.error) || 'Your reply could not be sent.');
+      return;
+    }
+    if (ticketReplyInput) ticketReplyInput.value = '';
+    if (submitButton) submitButton.disabled = false;
+    await refreshTicket();
+    loadRecentHelpHistory();
+  });
+
+  const ticketNumberInput = document.getElementById('helpTrackTicketInput');
+  const trackButton = document.getElementById('helpTrackTicketBtn');
+  const trackTicket = () => {
+    const value = ticketNumberInput ? ticketNumberInput.value.trim().toUpperCase() : '';
+    if (!/^KM-\d{6}$/.test(value)) {
+      const status = document.getElementById('helpPageStatus');
+      if (status) status.textContent = 'Enter a ticket number like KM-123456.';
+      return;
+    }
+    openTicket(value);
+  };
+  if (trackButton) trackButton.addEventListener('click', trackTicket);
+  if (ticketNumberInput) ticketNumberInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') trackTicket();
+  });
+  const allChatsButton = document.getElementById('openAllHelpChatsBtn');
+  if (allChatsButton) allChatsButton.addEventListener('click', openAllHelpChats);
+
+  const params = new URLSearchParams(window.location.search);
+  const ticketParam = params.get('ticket');
+  const helpId = params.get('helpId');
+  renderConversation();
+  if (ticketParam) {
+    if (ticketNumberInput) ticketNumberInput.value = ticketParam.toUpperCase();
+    await openTicket(ticketParam);
+  } else if (helpId) {
+    try {
+      const history = await loadHelpHistoryData(user.email);
+      const entry = history.find(item => item.type === 'help' && (item.chatId === helpId || item.logs.some(log => String(log.id) === helpId)));
+      if (entry) {
+        chatId = entry.chatId || chatId;
+        entry.logs.forEach(log => conversation.push({ role: 'user', text: log.question }, { role: 'assistant', text: log.answer }));
+        renderConversation();
+      } else {
+        const status = document.getElementById('helpPageStatus');
+        if (status) status.textContent = 'That help conversation could not be found.';
+      }
+    } catch (error) {
+      const status = document.getElementById('helpPageStatus');
+      if (status) status.textContent = error.message;
+    }
+  }
+  window.addEventListener('beforeunload', () => {
+    if (ticketRefreshTimer) clearInterval(ticketRefreshTimer);
+  });
 }
 
 function notificationPreviewText(thread, email) {
@@ -1090,6 +1251,136 @@ function isItemOwned(item) {
   return false;
 }
 
+function getCategoryIconSvg(label) {
+  const value = String(label || '').toLowerCase();
+  if (/lost|found/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="13" cy="13" r="8" fill="#38bdf8"/><path d="m19 19 8 8" stroke="#1e3a8a" stroke-width="4" stroke-linecap="round"/><circle cx="13" cy="13" r="4" fill="none" stroke="#fff" stroke-width="2"/></svg>`;
+  }
+  if (/notice|community/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#fb923c" d="M4 13h6l14-7v20l-14-7H4v-6Z"/><path d="m11 20 3 8h5l-4-10M27 11l3-3m-3 13 3 3" fill="none" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+  if (/event/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="7" width="24" height="22" rx="4" fill="#8b5cf6"/><path d="M4 13h24M10 4v6m12-6v6" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/><path d="M10 18h4m4 0h4m-12 5h4" stroke="#ddd6fe" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  }
+  if (/emergency|safety|security/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#14b8a6" d="M16 3 27 7v8c0 7-4.5 11-11 14C9.5 26 5 22 5 15V7l11-4Z"/><path fill="#fff" d="M14 9h4v5h5v4h-5v5h-4v-5H9v-4h5V9Z"/></svg>`;
+  }
+  if (/blood/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#ef4444" d="M16 3C12 9 7 14 7 20a9 9 0 0 0 18 0c0-6-5-11-9-17Z"/><path d="M12 20c0-2 1-4 3-6-1 4 0 6 3 8-2 2-6 1-6-2Z" fill="#fecaca"/></svg>`;
+  }
+  if (/plumb|water/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#0ea5e9" d="M16 3C12 9 7 14 7 20a9 9 0 0 0 18 0c0-6-5-11-9-17Z"/><path d="M12 20c0-2 1-4 3-6-1 4 0 6 3 8-2 2-6 1-6-2Z" fill="#e0f2fe"/></svg>`;
+  }
+  if (/clean/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="m16 2 3.2 9.8L29 15l-9.8 3.2L16 28l-3.2-9.8L3 15l9.8-3.2L16 2Z" fill="#f59e0b"/><path d="m26 20 1.5 4.5L32 26l-4.5 1.5L26 32l-1.5-4.5L20 26l4.5-1.5L26 20Z" fill="#fb7185"/></svg>`;
+  }
+  if (/pest/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="18" rx="6" ry="9" fill="#84cc16"/><circle cx="16" cy="8" r="4" fill="#65a30d"/><path d="m10 14-5-3m17 3 5-3M10 20l-5 3m17-3 5 3M13 6l-3-3m9 3 3-3" stroke="#3f6212" stroke-width="2" stroke-linecap="round"/></svg>`;
+  }
+  if (/electric|appliance/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#facc15" d="M18 2 6 18h8l-1 12 13-18h-9l1-10Z"/><path d="m17 9-5 7h5l-1 7 6-9h-5l1-5Z" fill="#fff" opacity=".8"/></svg>`;
+  }
+  if (/delivery|driver/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#38bdf8" d="M3 8h16v15H3zM19 13h6l4 5v5h-10z"/><circle cx="9" cy="24" r="3" fill="#1e293b"/><circle cx="24" cy="24" r="3" fill="#1e293b"/><path d="M21 15h3l3 4h-6z" fill="#e0f2fe"/></svg>`;
+  }
+  if (/pack|box|packaging/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#f97316" d="m16 3 13 7v13l-13 7-13-7V10l13-7Z"/><path d="m4 10 12 7 12-7M16 17v12M11 6l13 7" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+  }
+  if (/restaurant/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 19a11 11 0 0 1 22 0H5Z" fill="#fb923c"/><path d="M4 22h24v4H4z" fill="#ea580c"/><path d="M16 5v5m-6-4v4m12-4v4" stroke="#fef3c7" stroke-width="2" stroke-linecap="round"/></svg>`;
+  }
+  if (/paint/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 4h20v10H6z" rx="2" fill="#a78bfa"/><path d="M16 14v5a4 4 0 0 1-4 4h-2v5" fill="none" stroke="#7c3aed" stroke-width="3" stroke-linecap="round"/><path d="M9 7h4m3 0h3m-6 4h5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`;
+  }
+  if (/garden/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M27 5C13 5 6 11 6 20c0 4 3 7 7 7 9 0 14-8 14-22Z" fill="#22c55e"/><path d="M5 28 21 11" stroke="#166534" stroke-width="2.5" stroke-linecap="round"/><path d="M15 17c0 3 2 5 5 5" fill="none" stroke="#bbf7d0" stroke-width="2"/></svg>`;
+  }
+  if (/carpent|repair/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="m20 4 8 8-4 4-8-8 4-4ZM5 22l13-13 5 5L10 27H5v-5Z" fill="#f97316"/><path d="m19 5 6 6M7 23l3 3" stroke="#fff7ed" stroke-width="2" stroke-linecap="round"/></svg>`;
+  }
+  if (/helper|job|work|part-time/.test(value)) {
+    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="9" width="26" height="19" rx="4" fill="#6366f1"/><path d="M11 9V6a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v3m-18 7h26m-16-2v5h6v-5" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  }
+  return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="#8b5cf6"/><path d="M9 17c0-3 2-5 5-5s5 2 5 5M21 13c2 0 3 2 3 4M8 23c1-3 3-4 6-4s5 1 6 4m1-5c2 0 3 1 4 3" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`;
+}
+
+function hydrateCategoryIcons(root) {
+  (root || document).querySelectorAll('[data-category-icon]').forEach(element => {
+    element.innerHTML = getCategoryIconSvg(element.dataset.categoryIcon);
+  });
+}
+
+function setupCompactSuggestionChips() {
+  const container = document.querySelector('.search-suggestions');
+  if (!container) return;
+  const chips = Array.from(container.querySelectorAll('.suggestion-chip'));
+  const toggle = document.getElementById('toggleSuggestionChipsBtn');
+  if (!toggle) return;
+  let expanded = false;
+  const update = () => {
+    chips.forEach((chip, index) => {
+      chip.hidden = !expanded && index >= 3;
+    });
+    toggle.hidden = chips.length <= 3;
+    toggle.textContent = expanded ? 'Show Less ↑' : 'View All →';
+    toggle.setAttribute('aria-expanded', String(expanded));
+  };
+  toggle.addEventListener('click', () => {
+    expanded = !expanded;
+    update();
+  });
+  update();
+}
+
+function setupCategoryFilterBar(containerId, toggleId, inputId, search) {
+  const container = document.getElementById(containerId);
+  const toggle = document.getElementById(toggleId);
+  const input = document.getElementById(inputId);
+  if (!container || !toggle) return;
+  const chips = Array.from(container.querySelectorAll('[data-filter-value]'));
+  const clearButton = document.getElementById(containerId === 'workCategoryFilters' ? 'clearWorkSearchBtn' : 'clearCommunitySearchBtn');
+  const clearSelection = () => chips.forEach(chip => {
+    chip.classList.remove('is-active');
+    chip.setAttribute('aria-pressed', 'false');
+  });
+  let expanded = false;
+  const update = () => {
+    chips.forEach((chip, index) => {
+      chip.hidden = !expanded && index >= 3;
+    });
+    container.classList.toggle('is-expanded', expanded);
+    toggle.hidden = chips.length <= 3;
+    toggle.textContent = expanded ? 'Show Less ↑' : 'View All →';
+    toggle.setAttribute('aria-expanded', String(expanded));
+  };
+  toggle.addEventListener('click', () => {
+    expanded = !expanded;
+    update();
+  });
+  chips.forEach(chip => chip.addEventListener('click', () => {
+    const wasActive = chip.classList.contains('is-active');
+    chips.forEach(item => {
+      item.classList.remove('is-active');
+      item.setAttribute('aria-pressed', 'false');
+    });
+    if (wasActive) {
+      if (input) input.value = '';
+      search('');
+      return;
+    }
+    chip.classList.add('is-active');
+    chip.setAttribute('aria-pressed', 'true');
+    const value = chip.dataset.filterValue || '';
+    if (input) input.value = value;
+    search(value);
+  }));
+  if (input) input.addEventListener('input', () => {
+    clearSelection();
+  });
+  if (clearButton) clearButton.addEventListener('click', clearSelection);
+  update();
+}
+
 let showAllCategories = false;
 
 // API Fetch helper
@@ -1111,6 +1402,7 @@ async function fetchJson(endpoint, options = {}) {
 // INITIALIZATION
 // ========================================================
 document.addEventListener('DOMContentLoaded', () => {
+  if (redirectStoredUserToHome) return;
   if (!isCapacitorNative && 'serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
     navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Offline app shell unavailable:', error));
   }
@@ -1120,6 +1412,10 @@ document.addEventListener('DOMContentLoaded', () => {
   setupLocationManager();
   setupInteractivePostModal();
   setupLiveSearch();
+  hydrateCategoryIcons();
+  setupCompactSuggestionChips();
+  setupCategoryFilterBar('workCategoryFilters', 'toggleWorkFiltersBtn', 'workSearchInput', triggerWorkSearch);
+  setupCategoryFilterBar('communityCategoryFilters', 'toggleCommunityFiltersBtn', 'communitySearchInput', triggerCommunitySearch);
   setupNotifications();
   const pendingVoiceAnnouncement = sessionStorage.getItem('karyamitraPendingVoiceAnnouncement');
   if (pendingVoiceAnnouncement) {
@@ -1140,6 +1436,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (document.getElementById('workJobsGrid')) initWorkPage();
   if (document.getElementById('communityFeedList')) initCommunityPage();
   if (document.getElementById('profileName')) initProfilePage();
+  if (document.getElementById('helpChatPage')) initHelpPage();
   if (document.getElementById('statsTotalUsers')) loadPlatformStats();
   startVisibleFeedRefresh();
 });
@@ -2089,28 +2386,28 @@ async function initServicesPage() {
   const countBadge = document.getElementById('servicesCountBadge');
 
   const categories = [
-    { title: 'Plumbing', icon: '🚰' },
-    { title: 'Cleaning', icon: '🧹' },
-    { title: 'Electrical', icon: '⚡' },
-    { title: 'Carpentry', icon: '🪚' },
-    { title: 'Home Repairs', icon: '🏠' },
-    { title: 'Painting', icon: '🎨' },
-    { title: 'Appliance Repair', icon: '🔌' },
-    { title: 'Pest Control', icon: '🐜' },
-    { title: 'Packers & Movers', icon: '📦' },
-    { title: 'Gardening', icon: '🌱' }
+    { title: 'Plumbing' },
+    { title: 'Cleaning' },
+    { title: 'Electrical' },
+    { title: 'Carpentry' },
+    { title: 'Home Repairs' },
+    { title: 'Painting' },
+    { title: 'Appliance Repair' },
+    { title: 'Pest Control' },
+    { title: 'Packers & Movers' },
+    { title: 'Gardening' }
   ];
 
   function renderCategories() {
     if (!catGrid) return;
     catGrid.innerHTML = '';
-    const visibleList = showAllCategories ? categories : categories.slice(0, 5);
+    const visibleList = showAllCategories ? categories : categories.slice(0, 3);
     
     visibleList.forEach(s => {
       const card = document.createElement('div');
       card.className = 'category-card';
       card.innerHTML = `
-        <span class="cat-icon">${s.icon || '🛠️'}</span>
+        <span class="cat-icon">${getCategoryIconSvg(s.title)}</span>
         <h3 class="cat-title">${s.title}</h3>
       `;
       card.addEventListener('click', () => {
@@ -2125,8 +2422,9 @@ async function initServicesPage() {
 
     if (toggleBtn) {
       toggleBtn.textContent = showAllCategories 
-        ? 'Show Less (5) ↑' 
-        : 'View All (' + categories.length + ') ↓';
+        ? 'Show Less ↑'
+        : 'View All (' + categories.length + ') →';
+      toggleBtn.setAttribute('aria-expanded', String(showAllCategories));
     }
   }
 
@@ -2198,7 +2496,7 @@ function createServiceProviderCard(serv) {
   card.innerHTML = `
     <div>
       <div class="provider-top">
-        <span class="provider-category-badge">${escapeHtml(serv.icon || '🛠️')} ${escapeHtml(serv.category || 'Service')}</span>
+        <span class="provider-category-badge">${getCategoryIconSvg(serv.category || 'Service')} ${escapeHtml(serv.category || 'Service')}</span>
         ${owned ? '<span class="owner-pill">👑 YOUR WORK PROFILE</span>' : ''}
         <span class="provider-price">${escapeHtml(serv.price || 'Price not specified')}</span>
       </div>
@@ -2348,6 +2646,7 @@ function createJobCard(job) {
     <div>
       <div class="job-card-header">
         <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+          <span class="job-category-icon">${getCategoryIconSvg(job.title || 'Work')}</span>
           <h3>${escapeHtml(job.title)}</h3>
           ${owned ? '<span class="owner-pill">👑 POSTED BY YOU</span>' : ''}
         </div>
@@ -2516,6 +2815,7 @@ function createCommunityCard(p) {
   card.innerHTML = `
     <div class="post-header-row">
       <div style="display: flex; gap: 0.4rem; align-items: center;">
+        <span class="community-category-icon">${getCategoryIconSvg(category || 'Community')}</span>
         <span class="post-label ${isEmergency ? 'work-tag' : ''}">${escapeHtml(category || 'COMMUNITY')}</span>
         ${owned ? '<span class="owner-pill">👑 YOUR POST</span>' : ''}
       </div>
@@ -2695,12 +2995,12 @@ function openFeedbackDialog(record, type, title) {
 
 function setupHelpSupport() {
   const askButton = document.getElementById('openHelpAssistantBtn');
-  const refreshHistoryButton = document.getElementById('viewMySupportTicketsBtn');
+  const viewAllButton = document.getElementById('viewAllHelpChatsBtn');
   const ticketNumberInput = document.getElementById('trackTicketNumberInput');
   const trackTicketButton = document.getElementById('trackTicketBtn');
   const ticketLookupStatus = document.getElementById('ticketLookupStatus');
   if (askButton) askButton.addEventListener('click', openHelpAssistantChat);
-  if (refreshHistoryButton) refreshHistoryButton.addEventListener('click', loadRecentHelpHistory);
+  if (viewAllButton) viewAllButton.addEventListener('click', openAllHelpChats);
   const trackTicket = async () => {
     const ticketNumber = ticketNumberInput ? ticketNumberInput.value.trim().toUpperCase() : '';
     if (!/^KM-\d{6}$/.test(ticketNumber)) {
@@ -2742,7 +3042,6 @@ function initProfilePage() {
   const serviceCountBadge = document.getElementById('serviceCountBadge');
   const jobCountBadge = document.getElementById('jobCountBadge');
   const postCountBadge = document.getElementById('postCountBadge');
-  const messageCountBadge = document.getElementById('messageCountBadge');
   const phoneInput = document.getElementById('phoneNumberInput');
   const savePhoneBtn = document.getElementById('saveProfilePhoneBtn');
   const phoneSaveStatus = document.getElementById('profilePhoneSaveStatus');
@@ -2920,60 +3219,9 @@ function initProfilePage() {
 
   // Interactive Saved History Modals
   const myReqs = document.getElementById('myRequestsCard');
-  const myMessages = document.getElementById('myMessagesCard');
   const myJobs = document.getElementById('myJobsCard');
   const myPosts = document.getElementById('myPostsCard');
   const settings = document.getElementById('accountSettingsCard');
-
-  async function loadMessageThreads() {
-    if (!user.email) {
-      if (messageCountBadge) messageCountBadge.textContent = 'SIGN IN';
-      return [];
-    }
-    const data = await fetchJson('/messages/threads?email=' + encodeURIComponent(user.email));
-    if (!data || !data.success) {
-      if (messageCountBadge) messageCountBadge.textContent = 'UNAVAILABLE';
-      return null;
-    }
-    if (messageCountBadge) messageCountBadge.textContent = (data.totalUnread || 0) + ' UNREAD';
-    return data.threads || [];
-  }
-
-  loadMessageThreads();
-  window.addEventListener('focus', loadMessageThreads);
-  if (myMessages) {
-    const showMessages = async () => {
-      const threads = await loadMessageThreads();
-      if (!threads) return alert('Your message inbox could not be loaded. Please try again.');
-      const threadCards = threads.length
-        ? threads.map(thread => `
-            <button type="button" class="inbox-thread-btn" data-thread-id="${escapeHtml(thread.threadId)}">
-              <span class="inbox-thread-top"><strong>${escapeHtml(thread.listingTitle)}</strong>${thread.unreadCount ? `<span class="action-badge">${thread.unreadCount} unread</span>` : ''}</span>
-              <span>${escapeHtml(thread.otherPartyName || thread.otherPartyEmail)} · ${escapeHtml(thread.otherPartyEmail)}</span>
-              <small>${escapeHtml(thread.lastMessage.text)} · ${escapeHtml(formatActivityTime(thread.lastMessage.createdAt))}</small>
-            </button>`).join('')
-        : '<p class="tool-copy">No direct message conversations yet.</p>';
-      showCustomModal('💬 My Messages', `<div class="inbox-thread-list">${threadCards}</div>`);
-      document.querySelectorAll('.inbox-thread-btn').forEach(button => button.addEventListener('click', () => {
-        const thread = threads.find(item => item.threadId === button.dataset.threadId);
-        if (!thread) return;
-        openListingChat({
-          threadId: thread.threadId,
-          listingType: thread.listingType,
-          listingId: thread.listingId,
-          listingTitle: thread.listingTitle,
-          otherPartyName: thread.otherPartyName
-        });
-      }));
-    };
-    myMessages.addEventListener('click', showMessages);
-    myMessages.addEventListener('keydown', event => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        showMessages();
-      }
-    });
-  }
 
   if (myJobs) {
     myJobs.addEventListener('click', async () => {

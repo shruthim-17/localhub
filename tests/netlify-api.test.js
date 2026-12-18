@@ -421,15 +421,20 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   );
   assert.equal(fulfill.statusCode, 200, fulfill.body);
 
+  const supportHistory = [
+    { role: 'user', text: 'How do I update my profile?' },
+    { role: 'assistant', text: 'Open your profile to edit it.' },
+    ...Array.from({ length: 99 }, (_, index) => ({
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      text: 'Transcript turn ' + index
+    }))
+  ];
   const support = await request('POST', '/.netlify/functions/api/support/request', {
     email: applicantAccount.email,
     name: 'Preview Applicant',
     language: 'en-US',
     issue: 'Test support persistence.',
-    chatHistory: [
-      { role: 'user', text: 'How do I update my profile?' },
-      { role: 'assistant', text: 'Open your profile to edit it.' }
-    ]
+    chatHistory: supportHistory
   }, '/api/support/request');
   assert.equal(support.statusCode, 200, support.body);
   const supportResult = JSON.parse(support.body);
@@ -459,6 +464,9 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     '/api/support/my-requests?email=' + encodeURIComponent(applicantAccount.email)
   );
   assert.equal(JSON.parse(userTicketList.body).requests[0].assignedAgent, 'Preview Agent');
+  const listedUserTicket = JSON.parse(userTicketList.body).requests.find(item => item.id === supportRequestId);
+  assert.deepEqual(listedUserTicket.chatHistory, supportHistory);
+  assert.equal(listedUserTicket.replies.length, 1);
   const userTicketReply = await request('POST', '/.netlify/functions/api/support/requests/' + supportRequestId + '/reply', {
     email: applicantAccount.email,
     name: applicantAccount.name,
@@ -477,6 +485,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(lookedUpTicket.ticketNumber, supportResult.ticketNumber);
   assert.equal(lookedUpTicket.assignedAgent, 'Preview Agent');
   assert.equal(lookedUpTicket.replies.length, 2);
+  assert.deepEqual(lookedUpTicket.chatHistory, supportHistory);
   assert.equal(Object.hasOwn(lookedUpTicket, 'email'), false);
   const adminTicketList = await request(
     'GET',
@@ -616,7 +625,11 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   );
   assert.equal(recentHelpLogs.statusCode, 200, recentHelpLogs.body);
   assert.equal(recentHelpLogs.headers['cache-control'], 'no-store');
-  assert.ok(JSON.parse(recentHelpLogs.body).logs.some(log => log.chatId === 'recent-help-chat-test'));
+  const savedHelpLogs = JSON.parse(recentHelpLogs.body).logs;
+  assert.ok(savedHelpLogs.some(log => log.chatId === 'recent-help-chat-test'));
+  const savedHelpLog = savedHelpLogs.find(log => log.chatId === 'recent-help-chat-test');
+  assert.equal(savedHelpLog.question, 'How do I use Telugu voice?');
+  assert.equal(typeof savedHelpLog.answer, 'string');
   const overviewResponse = await request(
     'GET',
     '/.netlify/functions/api/admin/overview',
@@ -638,7 +651,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.ok(overview.helpLogs.some(log => log.question === 'How do I use Telugu voice?' && log.userEmail === applicantAccount.email));
   assert.ok(overview.supportRequests.some(ticket => ticket.id === supportRequestId
     && ticket.ticketNumber === supportResult.ticketNumber
-    && ticket.chatHistory.length === 2
+    && ticket.chatHistory.length === supportHistory.length
     && ticket.replies.length === 2));
 });
 
