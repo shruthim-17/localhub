@@ -3,6 +3,7 @@ const path = require('path');
 const bodyParser = require('body-parser');
 const mongoose = require('mongoose');
 const crypto = require('crypto');
+const nodemailer = require('nodemailer');
 const { translate } = require('google-translate-api-x');
 require('dotenv').config();
 
@@ -29,7 +30,7 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,x-admin-key');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -90,6 +91,51 @@ function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
+function escapeEmailHtml(value) {
+  return String(value || '').replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[character]));
+}
+
+async function sendFreeEmail({ to, subject, text, html }) {
+  const emailUser = String(process.env.EMAIL_USER || '').trim();
+  const appPassword = String(process.env.EMAIL_APP_PASSWORD || '').replace(/\s/g, '');
+  if (!emailUser || !appPassword) return { sent: false, reason: 'not_configured' };
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: { user: emailUser, pass: appPassword }
+  });
+  await transporter.sendMail({
+    from: `KaryaMitra <${emailUser}>`,
+    to,
+    subject,
+    text,
+    ...(html ? { html } : {})
+  });
+  return { sent: true };
+}
+
+function sendEmailInBackground(to, subject, text, html) {
+  if (!to || !String(process.env.EMAIL_USER || '').trim() || !String(process.env.EMAIL_APP_PASSWORD || '').trim()) return;
+  sendFreeEmail({ to, subject, text, html }).then(result => {
+    if (!result.sent) console.warn('Email notification skipped: Gmail SMTP is not configured.');
+  }).catch(error => {
+    console.error('Email notification failed:', error.message);
+  });
+}
+
+function hashEmailOtp(email, purpose, otp) {
+  const secret = process.env.OTP_SECRET || captchaSecret || 'karyamitra-email-otp-dev';
+  return crypto.createHmac('sha256', secret).update(email + ':' + purpose + ':' + otp).digest('hex');
+}
+
+function hashesMatch(first, second) {
+  const firstBuffer = Buffer.from(String(first || ''), 'hex');
+  const secondBuffer = Buffer.from(String(second || ''), 'hex');
+  return firstBuffer.length === secondBuffer.length && firstBuffer.length > 0
+    && crypto.timingSafeEqual(firstBuffer, secondBuffer);
+}
+
 function storageUnavailable(res, operation) {
   if (!isProductionDeployment || mongoReady) return false;
   res.status(503).json({
@@ -108,6 +154,9 @@ const bookingRecords = [];
 const applicationRecords = [];
 const feedbackRecords = [];
 const supportRecords = [];
+const messageRecords = [];
+const helpLogRecords = [];
+const emailOtpRecords = [];
 
 const configuredMongoUri = process.env.MONGODB_URI;
 const mongoUri = configuredMongoUri || 'mongodb://127.0.0.1:27017/karyamitra';
@@ -243,7 +292,50 @@ const supportRequestSchema = new mongoose.Schema({
   language: { type: String, default: 'en-US' },
   issue: { type: String, required: true },
   status: { type: String, default: 'open' },
+  assignedAgent: { type: String, default: '' },
+  replies: [{
+    id: Number,
+    senderRole: String,
+    senderName: String,
+    message: String,
+    createdAt: String
+  }],
+  updatedAt: { type: Date, default: Date.now }
 }, { timestamps: true });
+
+const messageSchema = new mongoose.Schema({
+  id: { type: Number, required: true },
+  threadId: { type: String, required: true, index: true },
+  listingType: { type: String, required: true },
+  listingId: { type: String, required: true },
+  listingTitle: { type: String, required: true },
+  ownerEmail: { type: String, required: true, lowercase: true, trim: true },
+  ownerName: { type: String, default: '' },
+  participantEmail: { type: String, required: true, lowercase: true, trim: true },
+  participantName: { type: String, default: '' },
+  senderEmail: { type: String, required: true, lowercase: true, trim: true },
+  senderName: { type: String, default: '' },
+  text: { type: String, required: true },
+  readBy: { type: [String], default: [] },
+  createdAt: { type: Date, default: Date.now }
+}, { versionKey: false });
+
+const helpLogSchema = new mongoose.Schema({
+  id: { type: Number, required: true },
+  userEmail: { type: String, default: '' },
+  userName: { type: String, default: '' },
+  question: { type: String, required: true },
+  answer: { type: String, required: true },
+  createdAt: { type: Date, default: Date.now }
+}, { versionKey: false });
+
+const emailOtpSchema = new mongoose.Schema({
+  email: { type: String, required: true, lowercase: true, trim: true },
+  otpHash: { type: String, required: true },
+  purpose: { type: String, enum: ['verify', 'reset'], required: true },
+  expiresAt: { type: Date, required: true, index: { expires: 0 } }
+}, { timestamps: true });
+emailOtpSchema.index({ email: 1, purpose: 1 }, { unique: true });
 
 const User = mongoose.models.KaryaMitraUser || mongoose.model('KaryaMitraUser', userSchema);
 const Job = mongoose.models.KaryaMitraJob || mongoose.model('KaryaMitraJob', jobSchema);
@@ -253,6 +345,9 @@ const Booking = mongoose.models.KaryaMitraBooking || mongoose.model('KaryaMitraB
 const JobApplication = mongoose.models.KaryaMitraJobApplication || mongoose.model('KaryaMitraJobApplication', jobApplicationSchema);
 const Feedback = mongoose.models.KaryaMitraFeedback || mongoose.model('KaryaMitraFeedback', feedbackSchema);
 const SupportRequest = mongoose.models.KaryaMitraSupportRequest || mongoose.model('KaryaMitraSupportRequest', supportRequestSchema);
+const Message = mongoose.models.KaryaMitraMessage || mongoose.model('KaryaMitraMessage', messageSchema);
+const HelpLog = mongoose.models.KaryaMitraHelpLog || mongoose.model('KaryaMitraHelpLog', helpLogSchema);
+const EmailOtp = mongoose.models.KaryaMitraEmailOtp || mongoose.model('KaryaMitraEmailOtp', emailOtpSchema);
 
 async function connectDatabase() {
   if (!useMongo) {
@@ -373,7 +468,7 @@ app.post('/api/register', async (req, res) => {
     passwordHash: hashPassword(trimmedPassword),
     role: 'Customer',
     location: '',
-    verified: true,
+    verified: false,
     phoneVerified: false,
     trustScore: null,
     ratingCount: 0,
@@ -430,6 +525,129 @@ app.post('/api/login', async (req, res) => {
     success: true,
     message: 'Logged in successfully!',
     user: publicUser({ ...user, lastLoginAt })
+  });
+});
+
+app.post('/api/auth/send-email-otp', async (req, res) => {
+  if (storageUnavailable(res, 'Email verification')) return;
+  const email = normalizeEmail(req.body.email);
+  const purpose = String(req.body.purpose || '').trim().toLowerCase();
+  if (!isValidEmail(email) || !['verify', 'reset'].includes(purpose)) {
+    return res.status(400).json({ success: false, error: 'Enter a valid email and choose verify or reset.' });
+  }
+  if (!String(process.env.EMAIL_USER || '').trim() || !String(process.env.EMAIL_APP_PASSWORD || '').trim()) {
+    return res.status(503).json({
+      success: false,
+      error: 'Free Gmail email is not configured yet. Email and password login continue to work.'
+    });
+  }
+  const otpSecret = String(process.env.OTP_SECRET || captchaSecret || '');
+  if (isProductionDeployment && otpSecret.length < 32) {
+    return res.status(503).json({ success: false, error: 'Email OTP verification is not configured securely.' });
+  }
+  const user = mongoReady
+    ? await User.findOne({ email }).select('email verified').lean()
+    : users.find(item => item.email === email);
+  if (!user) return res.status(404).json({ success: false, error: 'No account was found for this email.' });
+  if (purpose === 'verify' && user.verified) {
+    return res.status(409).json({ success: false, error: 'This email is already verified.' });
+  }
+
+  const now = Date.now();
+  const previousOtp = mongoReady
+    ? await EmailOtp.findOne({ email, purpose }).lean()
+    : emailOtpRecords.find(item => item.email === email && item.purpose === purpose);
+  if (previousOtp && now - new Date(previousOtp.createdAt || 0).getTime() < 60 * 1000) {
+    return res.status(429).json({ success: false, error: 'Please wait one minute before requesting another code.' });
+  }
+
+  const otp = String(crypto.randomInt(100000, 1000000));
+  const otpRecord = {
+    email,
+    purpose,
+    otpHash: hashEmailOtp(email, purpose, otp),
+    expiresAt: new Date(now + 10 * 60 * 1000)
+  };
+  if (mongoReady) {
+    await EmailOtp.deleteMany({ email, purpose });
+    await EmailOtp.create(otpRecord);
+  } else {
+    const oldIndex = emailOtpRecords.findIndex(item => item.email === email && item.purpose === purpose);
+    if (oldIndex >= 0) emailOtpRecords.splice(oldIndex, 1);
+    emailOtpRecords.push({ ...otpRecord, createdAt: new Date(now) });
+  }
+
+  try {
+    const result = await sendFreeEmail({
+      to: email,
+      subject: purpose === 'reset' ? 'Reset your KaryaMitra password' : 'Verify your KaryaMitra email',
+      text: `Your KaryaMitra ${purpose === 'reset' ? 'password reset' : 'email verification'} code is ${otp}. It expires in 10 minutes.`,
+      html: `<p>Your KaryaMitra ${purpose === 'reset' ? 'password reset' : 'email verification'} code is:</p><p style="font-size:24px;font-weight:bold;letter-spacing:5px">${otp}</p><p>It expires in 10 minutes.</p>`
+    });
+    if (!result.sent) {
+      if (mongoReady) await EmailOtp.deleteMany({ email, purpose });
+      else {
+        const index = emailOtpRecords.findIndex(item => item.email === email && item.purpose === purpose);
+        if (index >= 0) emailOtpRecords.splice(index, 1);
+      }
+      return res.status(503).json({
+        success: false,
+        error: 'Free Gmail email is not configured yet. Email and password login continue to work.'
+      });
+    }
+  } catch (error) {
+    if (mongoReady) await EmailOtp.deleteMany({ email, purpose });
+    else {
+      const index = emailOtpRecords.findIndex(item => item.email === email && item.purpose === purpose);
+      if (index >= 0) emailOtpRecords.splice(index, 1);
+    }
+    console.error('Email OTP delivery failed:', error.message);
+    return res.status(502).json({ success: false, error: 'The verification email could not be sent. Please try again later.' });
+  }
+  res.json({ success: true, message: 'A 6-digit code was sent to your email. It expires in 10 minutes.' });
+});
+
+app.post('/api/auth/verify-email-otp', async (req, res) => {
+  if (storageUnavailable(res, 'Email verification')) return;
+  const email = normalizeEmail(req.body.email);
+  const purpose = String(req.body.purpose || '').trim().toLowerCase();
+  const otp = String(req.body.otp || '').trim();
+  const newPassword = String(req.body.newPassword || '').trim();
+  if (!isValidEmail(email) || !['verify', 'reset'].includes(purpose) || !/^\d{6}$/.test(otp)) {
+    return res.status(400).json({ success: false, error: 'Enter a valid email, purpose, and 6-digit code.' });
+  }
+  if (purpose === 'reset' && newPassword.length < 6) {
+    return res.status(400).json({ success: false, error: 'New password must be at least 6 characters.' });
+  }
+  const otpRecord = mongoReady
+    ? await EmailOtp.findOne({ email, purpose, expiresAt: { $gt: new Date() } }).lean()
+    : emailOtpRecords.find(item => item.email === email && item.purpose === purpose && new Date(item.expiresAt).getTime() > Date.now());
+  if (!otpRecord || !hashesMatch(otpRecord.otpHash, hashEmailOtp(email, purpose, otp))) {
+    return res.status(400).json({ success: false, error: 'The code is invalid or expired. Request a new code and try again.' });
+  }
+  const user = mongoReady
+    ? await User.findOne({ email }).lean()
+    : users.find(item => item.email === email);
+  if (!user) return res.status(404).json({ success: false, error: 'No account was found for this email.' });
+
+  if (mongoReady) {
+    await User.updateOne({ email }, { $set: purpose === 'verify'
+      ? { verified: true }
+      : { passwordHash: hashPassword(newPassword) } });
+    await EmailOtp.deleteMany({ email, purpose });
+  } else {
+    if (purpose === 'verify') user.verified = true;
+    else user.passwordHash = hashPassword(newPassword);
+    const index = emailOtpRecords.indexOf(otpRecord);
+    if (index >= 0) emailOtpRecords.splice(index, 1);
+  }
+  const updatedUser = purpose === 'verify'
+    ? (mongoReady ? await User.findOne({ email }).lean() : user)
+    : null;
+  res.json({
+    success: true,
+    message: purpose === 'verify' ? 'Email verified successfully.' : 'Password reset successfully. You can now sign in.',
+    ...(updatedUser ? { user: publicUser(updatedUser) } : {})
   });
 });
 
@@ -639,6 +857,11 @@ app.post('/api/bookings', async (req, res) => {
     status: 'requested'
   };
   const savedBooking = mongoReady ? await Booking.create(booking) : (bookingRecords.unshift(booking), booking);
+  sendEmailInBackground(
+    booking.providerEmail,
+    `New service booking: ${booking.serviceTitle}`,
+    `${booking.requesterName} requested your service "${booking.serviceTitle}". Sign in to view the request.`
+  );
   res.status(201).json({ success: true, booking: savedBooking.toObject ? cleanDocuments([savedBooking])[0] : savedBooking });
 });
 
@@ -682,6 +905,11 @@ app.post('/api/applications', async (req, res) => {
     const savedApplication = mongoReady
       ? await JobApplication.create(application)
       : (applicationRecords.unshift(application), application);
+    sendEmailInBackground(
+      application.employerEmail,
+      `New application: ${application.jobTitle}`,
+      `${application.applicantName} applied for "${application.jobTitle}". Sign in to review the application.`
+    );
     res.status(201).json({ success: true, application: savedApplication.toObject ? cleanDocuments([savedApplication])[0] : savedApplication });
   } catch (error) {
     if (error.code === 11000) return res.status(409).json({ success: false, error: 'You have already applied to this job.' });
@@ -751,15 +979,23 @@ app.post('/api/feedback', async (req, res) => {
   res.json({ success: true, trustScore, ratingCount, serviceRating });
 });
 
-app.post('/api/help', (req, res) => {
-  const question = String(req.body.question || '').trim().toLowerCase();
+app.post('/api/help', async (req, res) => {
+  if (storageUnavailable(res, 'Help assistant')) return;
+  const questionText = String(req.body.question || '').trim();
+  const question = questionText.toLowerCase();
   if (!question) return res.status(400).json({ success: false, error: 'A question is required.' });
+  const userEmail = normalizeEmail(req.body.email);
+  if (userEmail && !isValidEmail(userEmail)) return res.status(400).json({ success: false, error: 'Enter a valid email address.' });
+  const userName = String(req.body.name || '').trim().slice(0, 100);
   let answer = 'I can help with KaryaMitra navigation, language, voice, profiles, posts, phone verification, ratings, and support.';
   if (/phone|otp|verify/.test(question)) answer = 'Open your profile to save your phone number directly. SMS verification is not required to save it.';
   else if (/language|telugu|hindi|kannada|urdu|voice|speak|microphone/.test(question)) answer = 'Open your profile and choose Assistant language. The app text, voice commands, and spoken action announcements will use that language when a matching browser voice is installed.';
   else if (/post|job|service|community/.test(question)) answer = 'Use the Post button to choose a job, service, or community post. Your saved counts and activity history update automatically.';
   else if (/rating|trust/.test(question)) answer = 'Ratings from customers and service providers update the profile trust score and appear in the profile summary.';
   else if (/login|sign in|password/.test(question)) answer = 'Use your email and password on the login page. A login within the last 24 hours keeps your profile marked active.';
+  const helpLog = { id: Date.now(), userEmail, userName, question: questionText, answer, createdAt: new Date().toISOString() };
+  if (mongoReady) await HelpLog.create(helpLog);
+  else helpLogRecords.unshift(helpLog);
   res.json({ success: true, answer });
 });
 
@@ -775,11 +1011,333 @@ app.post('/api/support/request', async (req, res) => {
     email,
     language: String(req.body.language || 'en-US').trim(),
     issue: issue.slice(0, 5000),
-    status: 'open'
+    status: 'open',
+    assignedAgent: '',
+    replies: [],
+    updatedAt: new Date().toISOString()
   };
   const savedRequest = mongoReady ? await SupportRequest.create(request) : (supportRecords.unshift(request), request);
+  const alertEmail = process.env.ADMIN_ALERT_EMAIL || process.env.EMAIL_USER || '';
+  sendEmailInBackground(
+    alertEmail,
+    'New KaryaMitra human support request',
+    `A support request was submitted by ${request.name}${request.email ? ` (${request.email})` : ''}.\n\n${request.issue}`
+  );
   console.log('Human support request received:', request.id, request.email || request.name);
   res.json({ success: true, requestId: savedRequest.id, message: 'Human support request sent.' });
+});
+
+app.get('/api/support/my-requests', async (req, res) => {
+  if (storageUnavailable(res, 'Support requests')) return;
+  const email = normalizeEmail(req.query.email);
+  if (!isValidEmail(email)) return res.status(400).json({ success: false, error: 'A valid email address is required.' });
+  const requests = mongoReady
+    ? cleanDocuments(await SupportRequest.find({ email }).sort({ updatedAt: -1 }))
+    : supportRecords.filter(item => normalizeEmail(item.email) === email).sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, requests });
+});
+
+app.post('/api/support/requests/:id/reply', async (req, res) => {
+  if (storageUnavailable(res, 'Support requests')) return;
+  const email = normalizeEmail(req.body.email);
+  const message = String(req.body.message || '').trim();
+  if (!isValidEmail(email)) return res.status(400).json({ success: false, error: 'A valid account email is required.' });
+  if (!message || message.length > 5000) return res.status(400).json({ success: false, error: 'Reply must be between 1 and 5,000 characters.' });
+  const requestId = Number(req.params.id);
+  const ticket = mongoReady
+    ? await SupportRequest.findOne({ id: requestId, email })
+    : supportRecords.find(item => item.id === requestId && normalizeEmail(item.email) === email);
+  if (!ticket) return res.status(404).json({ success: false, error: 'Support request not found.' });
+  const reply = {
+    id: Date.now(),
+    senderRole: 'user',
+    senderName: String(req.body.name || ticket.name || 'Member').trim().slice(0, 100),
+    message,
+    createdAt: new Date().toISOString()
+  };
+  if (mongoReady) {
+    ticket.replies.push(reply);
+    ticket.updatedAt = new Date();
+    await ticket.save();
+  } else {
+    ticket.replies = ticket.replies || [];
+    ticket.replies.push(reply);
+    ticket.updatedAt = reply.createdAt;
+  }
+  res.status(201).json({ success: true, reply });
+});
+
+function adminAuthorized(req, res) {
+  if (isProductionDeployment && !process.env.ADMIN_ACCESS_KEY) {
+    res.status(503).json({ success: false, error: 'Admin support access is not configured.' });
+    return false;
+  }
+  const expectedKey = process.env.ADMIN_ACCESS_KEY || (!isProductionDeployment ? 'karyamitra-admin-dev' : '');
+  const suppliedKey = String(req.get('x-admin-key') || '');
+  const expectedBuffer = Buffer.from(expectedKey);
+  const suppliedBuffer = Buffer.from(suppliedKey);
+  if (!expectedBuffer.length || expectedBuffer.length !== suppliedBuffer.length
+    || !crypto.timingSafeEqual(expectedBuffer, suppliedBuffer)) {
+    res.status(401).json({ success: false, error: 'A valid admin key is required.' });
+    return false;
+  }
+  return true;
+}
+
+app.use('/api/admin', (req, res, next) => {
+  if (!adminAuthorized(req, res)) return;
+  next();
+});
+
+app.get('/api/admin/overview', async (req, res) => {
+  if (storageUnavailable(res, 'Admin overview')) return;
+  let adminUsers;
+  let allJobs;
+  let allServices;
+  let allPosts;
+  let recentHelpLogs;
+  let supportRequests;
+  if (mongoReady) {
+    [adminUsers, allJobs, allServices, allPosts, recentHelpLogs, supportRequests] = await Promise.all([
+      User.find({}).select('name email phone location verified lastLoginAt').lean(),
+      Job.find({}).sort({ createdAt: -1 }).lean(),
+      Service.find({}).sort({ createdAt: -1 }).lean(),
+      Post.find({}).sort({ createdAt: -1 }).lean(),
+      HelpLog.find({}).sort({ createdAt: -1 }).limit(100).lean(),
+      SupportRequest.find({}).sort({ createdAt: -1 }).lean()
+    ]);
+  } else {
+    adminUsers = users.map(user => ({
+      name: user.name, email: user.email, phone: user.phone || '', location: user.location || '',
+      verified: Boolean(user.verified), lastLoginAt: user.lastLoginAt || null
+    }));
+    allJobs = jobs.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    allServices = services.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    allPosts = posts.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+    recentHelpLogs = helpLogRecords.slice(0, 100);
+    supportRequests = supportRecords.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  }
+  const usersByEmail = new Map(adminUsers.map(user => [normalizeEmail(user.email), user]));
+  const withOwnerDetails = listing => ({
+    ...listing,
+    owner: usersByEmail.get(normalizeEmail(listing.ownerEmail)) || {
+      name: listing.contactName || listing.providerName || '',
+      email: listing.ownerEmail || '',
+      phone: listing.ownerPhone || listing.phone || '',
+      location: listing.location || '',
+      verified: false
+    }
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    users: adminUsers,
+    jobs: allJobs.map(withOwnerDetails),
+    services: allServices.map(withOwnerDetails),
+    posts: allPosts.map(withOwnerDetails),
+    helpLogs: recentHelpLogs,
+    supportRequests
+  });
+});
+
+app.get('/api/admin/support/requests', async (req, res) => {
+  if (storageUnavailable(res, 'Support requests')) return;
+  const requests = mongoReady
+    ? cleanDocuments(await SupportRequest.find({}).sort({ createdAt: -1 }))
+    : supportRecords.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, requests });
+});
+
+app.patch('/api/admin/support/requests/:id', async (req, res) => {
+  if (storageUnavailable(res, 'Support requests')) return;
+  const requestId = Number(req.params.id);
+  const allowedStatuses = ['open', 'assigned', 'resolved'];
+  const updates = {};
+  if (req.body.status !== undefined) {
+    if (!allowedStatuses.includes(req.body.status)) return res.status(400).json({ success: false, error: 'Choose open, assigned, or resolved status.' });
+    updates.status = req.body.status;
+  }
+  if (req.body.assignedAgent !== undefined) updates.assignedAgent = String(req.body.assignedAgent || '').trim().slice(0, 100);
+  let agentReply = null;
+  if (req.body.message !== undefined) {
+    const message = String(req.body.message || '').trim();
+    if (!message || message.length > 5000) return res.status(400).json({ success: false, error: 'Agent reply must be between 1 and 5,000 characters.' });
+    agentReply = {
+      id: Date.now(),
+      senderRole: 'agent',
+      senderName: String(req.body.senderName || updates.assignedAgent || 'Support agent').trim().slice(0, 100),
+      message,
+      createdAt: new Date().toISOString()
+    };
+  }
+  if (!Object.keys(updates).length && !agentReply) return res.status(400).json({ success: false, error: 'Provide a status, assigned agent, or reply.' });
+  let ticket;
+  if (mongoReady) {
+    const update = { $set: { ...updates, updatedAt: new Date() } };
+    if (agentReply) update.$push = { replies: agentReply };
+    ticket = await SupportRequest.findOneAndUpdate({ id: requestId }, update, { new: true });
+  } else {
+    ticket = supportRecords.find(item => item.id === requestId);
+    if (ticket) {
+      Object.assign(ticket, updates, { updatedAt: new Date().toISOString() });
+      if (agentReply) {
+        ticket.replies = ticket.replies || [];
+        ticket.replies.push(agentReply);
+      }
+    }
+  }
+  if (!ticket) return res.status(404).json({ success: false, error: 'Support request not found.' });
+  if (agentReply) {
+    sendEmailInBackground(
+      ticket.email,
+      'A KaryaMitra support agent replied',
+      `Hello ${ticket.name},\n\n${agentReply.senderName} replied to your support request:\n\n${agentReply.message}`
+    );
+  }
+  res.json({ success: true, request: mongoReady ? cleanDocuments([ticket])[0] : ticket });
+});
+
+async function findMessageListing(listingType, listingId) {
+  if (listingType === 'service') return mongoReady ? Service.findOne({ id: listingId }).lean() : services.find(item => String(item.id) === listingId);
+  if (listingType === 'job') return mongoReady ? Job.findOne({ id: listingId }).lean() : jobs.find(item => String(item.id) === listingId);
+  return mongoReady ? Post.findOne({ id: listingId }).lean() : posts.find(item => String(item.id) === listingId);
+}
+
+app.post('/api/messages', async (req, res) => {
+  if (storageUnavailable(res, 'Direct messages')) return;
+  const listingTypeInput = String(req.body.listingType || '').trim().toLowerCase();
+  const listingType = ['work'].includes(listingTypeInput) ? 'job'
+    : ['post', 'notice', 'help'].includes(listingTypeInput) ? 'community' : listingTypeInput;
+  const listingId = String(req.body.listingId || '').trim();
+  const senderEmail = normalizeEmail(req.body.senderEmail);
+  const senderName = String(req.body.senderName || '').trim().slice(0, 100);
+  const text = String(req.body.text || '').trim();
+  if (!['service', 'job', 'community'].includes(listingType) || !listingId) {
+    return res.status(400).json({ success: false, error: 'A valid listing type and listing ID are required.' });
+  }
+  if (!isValidEmail(senderEmail)) return res.status(400).json({ success: false, error: 'Sign in with a valid email address to message.' });
+  if (!text || text.length > 5000) return res.status(400).json({ success: false, error: 'Message must be between 1 and 5,000 characters.' });
+
+  const listing = await findMessageListing(listingType, listingId);
+  if (!listing) return res.status(404).json({ success: false, error: 'Listing not found.' });
+  const ownerEmail = normalizeEmail(listing.ownerEmail);
+  const ownerName = String(listing.contactName || listing.providerName || '');
+  const listingTitle = String(listing.title || 'Listing');
+  let existingThread;
+  if (req.body.threadId) {
+    existingThread = mongoReady
+      ? await Message.findOne({ threadId: String(req.body.threadId) }).lean()
+      : messageRecords.find(item => item.threadId === String(req.body.threadId));
+    if (!existingThread || existingThread.listingType !== listingType || existingThread.listingId !== listingId) {
+      return res.status(404).json({ success: false, error: 'Conversation not found.' });
+    }
+  }
+  const participantEmail = normalizeEmail(existingThread ? existingThread.participantEmail : (req.body.participantEmail || senderEmail));
+  if (!isValidEmail(participantEmail) || senderEmail !== ownerEmail && senderEmail !== participantEmail) {
+    return res.status(403).json({ success: false, error: 'Only the listing owner and conversation participant can reply.' });
+  }
+  if (!existingThread && participantEmail === ownerEmail) {
+    return res.status(400).json({ success: false, error: 'Choose a conversation participant.' });
+  }
+  const threadId = existingThread ? existingThread.threadId : `${listingType}:${listingId}:${participantEmail}`;
+  const participantName = existingThread
+    ? existingThread.participantName
+    : (participantEmail === senderEmail ? senderName : String(req.body.participantName || '').trim().slice(0, 100));
+  const message = {
+    id: Date.now(),
+    threadId,
+    listingType,
+    listingId,
+    listingTitle,
+    ownerEmail,
+    ownerName,
+    participantEmail,
+    participantName,
+    senderEmail,
+    senderName: senderName || (senderEmail === ownerEmail ? ownerName : participantName),
+    text,
+    readBy: [senderEmail],
+    createdAt: new Date().toISOString()
+  };
+  const savedMessage = mongoReady ? await Message.create(message) : (messageRecords.push(message), message);
+  const recipientEmail = senderEmail === ownerEmail ? participantEmail : ownerEmail;
+  sendEmailInBackground(
+    recipientEmail,
+    `New KaryaMitra message: ${listingTitle}`,
+    `${message.senderName || 'A member'} sent you a message about "${listingTitle}":\n\n${text}`,
+    `<p>${escapeEmailHtml(message.senderName || 'A member')} sent you a message about <strong>${escapeEmailHtml(listingTitle)}</strong>.</p><p>${escapeEmailHtml(text)}</p>`
+  );
+  res.status(201).json({ success: true, message: mongoReady ? cleanDocuments([savedMessage])[0] : savedMessage });
+});
+
+app.get('/api/messages/thread', async (req, res) => {
+  if (storageUnavailable(res, 'Direct messages')) return;
+  const viewerEmail = normalizeEmail(req.query.viewerEmail);
+  if (!isValidEmail(viewerEmail)) return res.status(400).json({ success: false, error: 'A valid viewer email is required.' });
+  let query = {};
+  if (req.query.threadId) {
+    query.threadId = String(req.query.threadId);
+  } else {
+    const listingTypeInput = String(req.query.listingType || '').trim().toLowerCase();
+    const listingType = ['work'].includes(listingTypeInput) ? 'job'
+      : ['post', 'notice', 'help'].includes(listingTypeInput) ? 'community' : listingTypeInput;
+    const listingId = String(req.query.listingId || '').trim();
+    const participantEmail = normalizeEmail(req.query.participantEmail);
+    if (!['service', 'job', 'community'].includes(listingType) || !listingId || !isValidEmail(participantEmail)) {
+      return res.status(400).json({ success: false, error: 'Provide a thread ID or a valid listing and participant.' });
+    }
+    query.threadId = `${listingType}:${listingId}:${participantEmail}`;
+  }
+  let messages = mongoReady
+    ? cleanDocuments(await Message.find(query).sort({ createdAt: 1 }))
+    : messageRecords.filter(item => item.threadId === query.threadId).slice().sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  const first = messages[0];
+  if (first && viewerEmail !== first.ownerEmail && viewerEmail !== first.participantEmail) {
+    return res.status(403).json({ success: false, error: 'You are not a participant in this conversation.' });
+  }
+  if (mongoReady && first) {
+    await Message.updateMany({ threadId: query.threadId }, { $addToSet: { readBy: viewerEmail } });
+    messages = cleanDocuments(await Message.find(query).sort({ createdAt: 1 }));
+  } else if (first) {
+    messageRecords.filter(item => item.threadId === query.threadId).forEach(item => {
+      if (!item.readBy.includes(viewerEmail)) item.readBy.push(viewerEmail);
+    });
+    messages = messages.map(item => ({ ...item, readBy: item.readBy.includes(viewerEmail) ? item.readBy : [...item.readBy, viewerEmail] }));
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, messages });
+});
+
+app.get('/api/messages/threads', async (req, res) => {
+  if (storageUnavailable(res, 'Direct messages')) return;
+  const email = normalizeEmail(req.query.email);
+  if (!isValidEmail(email)) return res.status(400).json({ success: false, error: 'A valid email address is required.' });
+  const records = mongoReady
+    ? cleanDocuments(await Message.find({ $or: [{ ownerEmail: email }, { participantEmail: email }] }).sort({ createdAt: 1 }))
+    : messageRecords.filter(item => item.ownerEmail === email || item.participantEmail === email).slice().sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  const grouped = new Map();
+  records.forEach(message => {
+    const thread = grouped.get(message.threadId) || {
+      threadId: message.threadId,
+      listingType: message.listingType,
+      listingId: message.listingId,
+      listingTitle: message.listingTitle,
+      ownerEmail: message.ownerEmail,
+      participantEmail: message.participantEmail,
+      otherPartyName: email === message.ownerEmail ? message.participantName : message.ownerName,
+      otherPartyEmail: email === message.ownerEmail ? message.participantEmail : message.ownerEmail,
+      unreadCount: 0,
+      lastMessage: null
+    };
+    thread.lastMessage = message;
+    if (message.senderEmail !== email && !(message.readBy || []).includes(email)) thread.unreadCount += 1;
+    grouped.set(message.threadId, thread);
+  });
+  const threads = Array.from(grouped.values()).sort((a, b) => new Date(b.lastMessage.createdAt) - new Date(a.lastMessage.createdAt));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, threads, totalUnread: threads.reduce((total, thread) => total + thread.unreadCount, 0) });
 });
 
 // Jobs Endpoints (Only returns active jobs)
@@ -1170,4 +1728,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { app, initializeBackend };
+module.exports = { app, initializeBackend, sendFreeEmail };

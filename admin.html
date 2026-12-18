@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#4f46e5" />
+  <title>KaryaMitra — Developer Admin</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="page-shell admin-shell">
+    <header class="page-topbar">
+      <div>
+        <p class="eyebrow">PRIVATE DEVELOPER DASHBOARD</p>
+        <h1>KaryaMitra Admin</h1>
+      </div>
+      <a class="outline-btn" href="profile.html">Back to app</a>
+    </header>
+
+    <section class="profile-help-card admin-login" id="adminLogin">
+      <h2>Admin access</h2>
+      <p class="tool-copy">Enter the private admin key to load account, listing, help, and support data.</p>
+      <label for="adminKeyInput">Admin key</label>
+      <div class="phone-input-row">
+        <input id="adminKeyInput" type="password" autocomplete="off" placeholder="Enter admin key" />
+        <button class="primary-btn" id="loadOverviewBtn" type="button">Unlock dashboard</button>
+      </div>
+      <p class="otp-verification-status" id="adminStatus" role="status" aria-live="polite"></p>
+    </section>
+
+    <main id="adminDashboard" class="admin-dashboard hidden">
+      <nav class="admin-tabs" role="tablist" aria-label="Private dashboard sections">
+        <button class="admin-tab active" id="usersTab" type="button" role="tab" aria-selected="true" data-panel="usersPanel">Users & Logins</button>
+        <button class="admin-tab" id="listingsTab" type="button" role="tab" aria-selected="false" data-panel="listingsPanel">All Listings/Posts</button>
+        <button class="admin-tab" id="helpLogsTab" type="button" role="tab" aria-selected="false" data-panel="helpLogsPanel">AI Help Q&A Logs</button>
+        <button class="admin-tab" id="supportTab" type="button" role="tab" aria-selected="false" data-panel="supportPanel">Human Support Tickets</button>
+      </nav>
+
+      <section class="admin-panel" id="usersPanel" role="tabpanel">
+        <h2>Users & Logins</h2>
+        <div class="admin-table-wrap" id="usersContent"></div>
+      </section>
+      <section class="admin-panel hidden" id="listingsPanel" role="tabpanel">
+        <h2>All Listings & Community Posts</h2>
+        <div id="listingsContent" class="admin-record-list"></div>
+      </section>
+      <section class="admin-panel hidden" id="helpLogsPanel" role="tabpanel">
+        <h2>AI Help Q&A Logs</h2>
+        <div id="helpLogsContent" class="admin-record-list"></div>
+      </section>
+      <section class="admin-panel hidden" id="supportPanel" role="tabpanel">
+        <div class="admin-support-heading">
+          <h2>Human Support Tickets</h2>
+          <label for="ticketStatusFilter">Filter
+            <select id="ticketStatusFilter">
+              <option value="all">All statuses</option>
+              <option value="open">Open</option>
+              <option value="assigned">Assigned</option>
+              <option value="resolved">Resolved</option>
+            </select>
+          </label>
+        </div>
+        <div id="supportRequestList" class="support-ticket-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const keyInput = document.getElementById('adminKeyInput');
+    const statusNode = document.getElementById('adminStatus');
+    const dashboard = document.getElementById('adminDashboard');
+    const loginPanel = document.getElementById('adminLogin');
+    const filterNode = document.getElementById('ticketStatusFilter');
+    let overview = null;
+
+    function escapeHtml(value) {
+      return String(value || '').replace(/[&<>"']/g, character => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[character]));
+    }
+
+    function formatDate(value) {
+      if (!value) return 'Never';
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
+    }
+
+    async function apiRequest(path, options) {
+      const response = await fetch('/api' + path, {
+        headers: { 'Content-Type': 'application/json', 'x-admin-key': keyInput.value.trim() },
+        cache: 'no-store',
+        ...options
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) throw new Error(data.error || 'The request failed.');
+      return data;
+    }
+
+    function renderUsers(users) {
+      document.getElementById('usersContent').innerHTML = users.length
+        ? `<table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Location</th><th>Verified</th><th>Last login</th></tr></thead><tbody>${users.map(user => `
+            <tr>
+              <td>${escapeHtml(user.name)}</td>
+              <td>${escapeHtml(user.email)}</td>
+              <td>${escapeHtml(user.phone || '—')}</td>
+              <td>${escapeHtml(user.location || '—')}</td>
+              <td>${user.verified ? 'Yes' : 'No'}</td>
+              <td>${escapeHtml(formatDate(user.lastLoginAt))}</td>
+            </tr>`).join('')}</tbody></table>`
+        : '<p class="tool-copy">No users found.</p>';
+    }
+
+    function renderListings() {
+      const rows = [
+        ...(overview.jobs || []).map(item => ({ ...item, kind: 'Job' })),
+        ...(overview.services || []).map(item => ({ ...item, kind: 'Service' })),
+        ...(overview.posts || []).map(item => ({ ...item, kind: 'Community post' }))
+      ].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+      document.getElementById('listingsContent').innerHTML = rows.length
+        ? rows.map(item => `
+            <article class="admin-record">
+              <div class="support-ticket-heading"><strong>${escapeHtml(item.kind)} · ${escapeHtml(item.title)}</strong><span>${escapeHtml(item.status || item.category || '')}</span></div>
+              <p>${escapeHtml(item.description || item.detail || 'No description')}</p>
+              <small>Owner: ${escapeHtml(item.owner.name || 'Unknown')} · ${escapeHtml(item.owner.email || 'No email')} · ${escapeHtml(item.owner.phone || 'No phone')}</small>
+              <small>${escapeHtml(item.location || 'No location')} · ${escapeHtml(formatDate(item.createdAt))}</small>
+            </article>`).join('')
+        : '<p class="tool-copy">No listings or community posts found.</p>';
+    }
+
+    function renderHelpLogs(logs) {
+      document.getElementById('helpLogsContent').innerHTML = logs.length
+        ? logs.map(log => `
+            <article class="admin-record">
+              <strong>${escapeHtml(log.userName || 'Guest')} · ${escapeHtml(log.userEmail || 'No email')}</strong>
+              <p><b>Question:</b> ${escapeHtml(log.question)}</p>
+              <p><b>Answer:</b> ${escapeHtml(log.answer)}</p>
+              <small>${escapeHtml(formatDate(log.createdAt))}</small>
+            </article>`).join('')
+        : '<p class="tool-copy">No assistant Q&A logs found.</p>';
+    }
+
+    function renderSupport() {
+      const filter = filterNode.value;
+      const tickets = (overview.supportRequests || []).filter(ticket => filter === 'all' || ticket.status === filter);
+      document.getElementById('supportRequestList').innerHTML = tickets.length
+        ? tickets.map(ticket => `
+            <article class="support-ticket" data-ticket-id="${escapeHtml(ticket.id)}">
+              <div class="support-ticket-heading">
+                <strong>Ticket #${escapeHtml(ticket.id)} · ${escapeHtml(ticket.status)}</strong>
+                <span>${escapeHtml(ticket.name)} · ${escapeHtml(ticket.email || 'No email')}</span>
+              </div>
+              <p>${escapeHtml(ticket.issue)}</p>
+              <div class="support-ticket-replies">
+                ${(ticket.replies || []).map(reply => `
+                  <div class="support-ticket-reply">
+                    <strong>${escapeHtml(reply.senderName)} · ${escapeHtml(reply.senderRole)}</strong>
+                    <p>${escapeHtml(reply.message)}</p>
+                    <small>${escapeHtml(formatDate(reply.createdAt))}</small>
+                  </div>`).join('')}
+              </div>
+              <form class="admin-ticket-form">
+                <label>Assigned agent
+                  <input name="assignedAgent" maxlength="100" value="${escapeHtml(ticket.assignedAgent || '')}" placeholder="Agent name" />
+                </label>
+                <label>Status
+                  <select name="status">
+                    <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
+                    <option value="assigned" ${ticket.status === 'assigned' ? 'selected' : ''}>Assigned</option>
+                    <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+                  </select>
+                </label>
+                <label>Reply to user
+                  <textarea name="message" maxlength="5000" placeholder="Optional reply..."></textarea>
+                </label>
+                <button class="primary-btn" type="submit">Save updates</button>
+              </form>
+            </article>`).join('')
+        : '<p class="tool-copy">No support requests match this filter.</p>';
+
+      document.querySelectorAll('.admin-ticket-form').forEach(form => form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const ticketNode = form.closest('.support-ticket');
+        const formData = new FormData(form);
+        const update = {
+          assignedAgent: String(formData.get('assignedAgent') || '').trim(),
+          status: formData.get('status'),
+          senderName: String(formData.get('assignedAgent') || '').trim()
+        };
+        const message = String(formData.get('message') || '').trim();
+        if (message) update.message = message;
+        try {
+          statusNode.textContent = 'Saving ticket updates...';
+          await apiRequest('/admin/support/requests/' + encodeURIComponent(ticketNode.dataset.ticketId), {
+            method: 'PATCH',
+            body: JSON.stringify(update)
+          });
+          await loadOverview();
+          document.getElementById('supportPanel').classList.remove('hidden');
+          statusNode.textContent = 'Ticket updated.';
+        } catch (error) {
+          statusNode.textContent = error.message;
+        }
+      }));
+    }
+
+    function renderOverview() {
+      renderUsers(overview.users || []);
+      renderListings();
+      renderHelpLogs(overview.helpLogs || []);
+      renderSupport();
+    }
+
+    async function loadOverview() {
+      if (!keyInput.value.trim()) {
+        statusNode.textContent = 'Enter the admin key first.';
+        return;
+      }
+      try {
+        statusNode.textContent = 'Loading private dashboard...';
+        overview = await apiRequest('/admin/overview');
+        renderOverview();
+        loginPanel.classList.add('hidden');
+        dashboard.classList.remove('hidden');
+        statusNode.textContent = '';
+      } catch (error) {
+        statusNode.textContent = error.message;
+      }
+    }
+
+    document.getElementById('loadOverviewBtn').addEventListener('click', loadOverview);
+    keyInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter') loadOverview();
+    });
+    filterNode.addEventListener('change', renderSupport);
+    document.querySelectorAll('.admin-tab').forEach(tab => tab.addEventListener('click', () => {
+      document.querySelectorAll('.admin-tab').forEach(item => {
+        item.classList.toggle('active', item === tab);
+        item.setAttribute('aria-selected', String(item === tab));
+      });
+      document.querySelectorAll('.admin-panel').forEach(panel => panel.classList.toggle('hidden', panel.id !== tab.dataset.panel));
+    }));
+  </script>
+</body>
+</html>

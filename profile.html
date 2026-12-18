@@ -118,6 +118,19 @@
         <button class="outline-btn voice-preference-toggle" id="voiceResponseToggle" type="button" aria-pressed="true">Voice: On</button>
         <p class="otp-verification-status" id="profilePreferencesStatus" role="status" aria-live="polite"></p>
       </article>
+
+      <article class="profile-tool-card email-verification-panel" id="emailVerificationPanel">
+        <div class="tool-heading">
+          <div class="tool-icon">✉️</div>
+          <div>
+            <p class="eyebrow">ACCOUNT SECURITY</p>
+            <h2>Email verification</h2>
+          </div>
+        </div>
+        <p class="tool-copy">Verify your email address with a free 6-digit code delivered by Gmail.</p>
+        <button class="outline-btn" id="verifyEmailBtn" type="button">Verify Email via Free OTP</button>
+        <p class="otp-verification-status" id="emailVerificationStatus" role="status" aria-live="polite"></p>
+      </article>
     </section>
 
     <section class="profile-help-card" id="helpSupportCard">
@@ -132,10 +145,11 @@
       <div class="help-actions">
         <button class="primary-btn" id="openHelpAssistantBtn" type="button">Ask the assistant</button>
         <button class="outline-btn" id="requestHumanSupportBtn" type="button">Request human support</button>
+        <button class="outline-btn" id="viewMySupportTicketsBtn" type="button">My Support Tickets</button>
       </div>
     </section>
 
-    <!-- 4 Interactive Saved Action Shortcut Cards -->
+    <!-- Interactive Saved Action Shortcut Cards -->
     <section class="section-block">
       <div class="section-header">
         <div>
@@ -145,6 +159,16 @@
       </div>
 
       <div class="card-grid">
+        <div class="action-card" id="myMessagesCard" role="button" tabindex="0">
+          <div class="action-top">
+            <span class="action-icon">💬</span>
+            <span class="action-badge" id="messageCountBadge">0 UNREAD</span>
+            <h3>My Messages</h3>
+            <p>Open conversations with listing owners and seekers</p>
+          </div>
+          <span class="action-arrow">→</span>
+        </div>
+
         <div class="action-card" id="myRequestsCard">
           <div class="action-top">
             <span class="action-icon">📋</span>

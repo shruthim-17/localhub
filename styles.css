@@ -1267,6 +1267,107 @@ button {
   color: var(--text-light);
 }
 
+.chat-dialog,
+.support-ticket-list,
+.inbox-thread-list {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.chat-messages {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+  max-height: 48vh;
+  min-height: 180px;
+  overflow-y: auto;
+  padding: 0.8rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 14px;
+  background: var(--surface-subtle);
+}
+
+.chat-message,
+.support-ticket,
+.support-ticket-reply {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.8rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.chat-message-own {
+  border-color: #c7d2fe;
+  background: #eef2ff;
+}
+
+.chat-message p,
+.support-ticket p {
+  overflow-wrap: anywhere;
+}
+
+.chat-message small,
+.support-ticket small,
+.inbox-thread-btn small {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.chat-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.chat-compose textarea,
+.ticket-reply-form textarea {
+  width: 100%;
+  min-height: 68px;
+  resize: vertical;
+  border: 1px solid var(--surface-border);
+  border-radius: 12px;
+  padding: 0.75rem;
+  font: inherit;
+}
+
+.inbox-thread-btn {
+  width: 100%;
+  display: grid;
+  gap: 0.35rem;
+  text-align: left;
+  border: 1px solid var(--surface-border);
+  border-radius: 12px;
+  background: #fff;
+  padding: 0.85rem;
+  cursor: pointer;
+  color: var(--text-main);
+}
+
+.inbox-thread-top,
+.support-ticket-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.7rem;
+  align-items: center;
+}
+
+.support-ticket-replies {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.support-ticket-reply {
+  background: var(--surface-subtle);
+}
+
+.ticket-reply-form {
+  display: grid;
+  gap: 0.5rem;
+}
+
 /* ========================================================
    FLOATING BOTTOM NAVIGATION DOCK (CENTERED & MODERN)
    ======================================================== */
@@ -2562,4 +2663,205 @@ button {
   border-radius: 999px;
   letter-spacing: 0.03em;
   white-space: nowrap;
+}
+
+.auth-recovery-control {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -0.5rem;
+}
+
+.text-btn {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0.25rem 0;
+}
+
+.otp-dialog,
+.email-otp-verify {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.otp-dialog input,
+.admin-login input,
+.admin-ticket-form input,
+.admin-ticket-form select,
+.admin-ticket-form textarea,
+.admin-support-heading select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text-main);
+  font: inherit;
+}
+
+.admin-shell {
+  width: min(1200px, 100%);
+  margin: 0 auto;
+  padding: 2rem 1rem 5rem;
+}
+
+.admin-login {
+  max-width: 640px;
+  margin: 2rem auto;
+}
+
+.admin-login h2 {
+  margin-bottom: 0.55rem;
+}
+
+.admin-dashboard {
+  margin-top: 1.5rem;
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-bottom: 1rem;
+}
+
+.admin-tab {
+  border: 1px solid var(--surface-border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text-muted);
+  padding: 0.65rem 1rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-tab.active {
+  background: var(--primary);
+  color: #fff;
+  border-color: var(--primary);
+}
+
+.admin-panel {
+  display: grid;
+  gap: 1rem;
+  background: var(--surface-card);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-panel h2 {
+  font-size: 1.25rem;
+}
+
+.admin-table-wrap {
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.admin-table th,
+.admin-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.7rem;
+  border-bottom: 1px solid var(--surface-border);
+}
+
+.admin-table th {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.admin-record-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.admin-record {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.9rem;
+  background: var(--surface-subtle);
+  border: 1px solid var(--surface-border);
+  border-radius: 12px;
+}
+
+.admin-record p {
+  overflow-wrap: anywhere;
+}
+
+.admin-record small {
+  color: var(--text-muted);
+}
+
+.admin-support-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.admin-support-heading label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.admin-support-heading select {
+  width: auto;
+}
+
+.admin-ticket-form {
+  display: grid;
+  gap: 0.7rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--surface-border);
+}
+
+.admin-ticket-form label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.admin-ticket-form textarea {
+  min-height: 75px;
+  resize: vertical;
+}
+
+@media (max-width: 640px) {
+  .admin-shell {
+    padding: 1rem 0.75rem 4rem;
+  }
+
+  .admin-panel {
+    padding: 0.9rem;
+  }
+
+  .admin-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-tab {
+    border-radius: 12px;
+    padding: 0.65rem 0.4rem;
+    font-size: 0.78rem;
+  }
 }

@@ -498,6 +498,107 @@ function escapeHtml(value) {
   }[character]));
 }
 
+function dialPhoneNumber(phone, contactName) {
+  const rawPhone = String(phone || '').trim();
+  if (!rawPhone) {
+    alert('No contact phone was provided' + (contactName ? ' for ' + contactName : '') + '.');
+    return;
+  }
+  const cleanPhone = (rawPhone.trim().startsWith('+') ? '+' : '') + rawPhone.replace(/\D/g, '');
+  if ((cleanPhone.match(/\d/g) || []).length < 7) {
+    alert('The contact phone number is not valid.');
+    return;
+  }
+  window.location.href = 'tel:' + cleanPhone;
+}
+
+let activeChatRefreshTimer = null;
+async function openListingChat(conversation) {
+  const user = getCurrentUser();
+  if (!user.email) {
+    alert('Sign in before sending a direct message.');
+    return;
+  }
+  if (activeChatRefreshTimer) clearInterval(activeChatRefreshTimer);
+
+  const threadQuery = conversation.threadId
+    ? 'threadId=' + encodeURIComponent(conversation.threadId)
+    : 'listingType=' + encodeURIComponent(conversation.listingType)
+      + '&listingId=' + encodeURIComponent(conversation.listingId)
+      + '&participantEmail=' + encodeURIComponent(user.email);
+  const loadThread = async () => {
+    const data = await fetchJson('/messages/thread?' + threadQuery + '&viewerEmail=' + encodeURIComponent(user.email));
+    const container = document.getElementById('chatMessages');
+    if (!data || !data.success) {
+      if (container) container.textContent = (data && data.error) || 'The conversation could not be loaded.';
+      return data;
+    }
+    if (!container) return data;
+    container.innerHTML = data.messages.length
+      ? data.messages.map(message => `
+          <article class="chat-message ${message.senderEmail === user.email.toLowerCase() ? 'chat-message-own' : ''}">
+            <strong>${escapeHtml(message.senderName || 'Member')}</strong>
+            <p>${escapeHtml(message.text)}</p>
+            <small>${escapeHtml(formatActivityTime(message.createdAt))}</small>
+          </article>`).join('')
+      : '<p class="tool-copy">Start the conversation with a message.</p>';
+    container.scrollTop = container.scrollHeight;
+    const messageBadge = document.getElementById('messageCountBadge');
+    if (messageBadge) {
+      const inbox = await fetchJson('/messages/threads?email=' + encodeURIComponent(user.email));
+      if (inbox && inbox.success) messageBadge.textContent = (inbox.totalUnread || 0) + ' UNREAD';
+    }
+    return data;
+  };
+  showCustomModal('💬 ' + escapeHtml(conversation.listingTitle || 'Direct message'), `
+    <div class="chat-dialog">
+      <p class="tool-copy">Conversation with ${escapeHtml(conversation.otherPartyName || conversation.ownerName || 'listing owner')}</p>
+      <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
+      <form class="chat-compose" id="chatComposeForm">
+        <textarea id="chatMessageInput" maxlength="5000" aria-label="Message" placeholder="Write a message..." required></textarea>
+        <button class="primary-btn" id="sendChatMessageBtn" type="submit">Send</button>
+      </form>
+    </div>
+  `);
+  await loadThread();
+  const form = document.getElementById('chatComposeForm');
+  if (form) form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const input = document.getElementById('chatMessageInput');
+    const text = input ? input.value.trim() : '';
+    if (!text) return;
+    const button = document.getElementById('sendChatMessageBtn');
+    if (button) button.disabled = true;
+    const payload = {
+      listingType: conversation.listingType,
+      listingId: conversation.listingId,
+      senderEmail: user.email,
+      senderName: user.name || 'Member',
+      text
+    };
+    if (conversation.threadId) payload.threadId = conversation.threadId;
+    const result = await fetchJson('/messages', { method: 'POST', body: JSON.stringify(payload) });
+    if (!result || !result.success) {
+      if (button) button.disabled = false;
+      alert((result && result.error) || 'Your message could not be sent.');
+      return;
+    }
+    if (!conversation.threadId) conversation.threadId = result.message.threadId;
+    input.value = '';
+    if (button) button.disabled = false;
+    await loadThread();
+  });
+  activeChatRefreshTimer = setInterval(async () => {
+    const modal = document.getElementById('customHistoryModal');
+    if (!modal || !modal.classList.contains('open')) {
+      clearInterval(activeChatRefreshTimer);
+      activeChatRefreshTimer = null;
+      return;
+    }
+    await loadThread();
+  }, 4000);
+}
+
 async function saveProfileUpdates(updates) {
   const user = getCurrentUser();
   if (!user.email) return { success: false, error: 'Sign in to sync profile preferences.' };
@@ -750,6 +851,8 @@ function initAuthPage() {
   const captchaChallengeId = document.getElementById('captchaChallengeId');
   const refreshCaptchaBtn = document.getElementById('refreshCaptchaBtn');
   const authStatus = document.getElementById('authStatus');
+  const forgotPasswordControl = document.getElementById('forgotPasswordControl');
+  const forgotPasswordBtn = document.getElementById('forgotPasswordBtn');
 
   function showAuthStatus(message) {
     if (!authStatus) return;
@@ -802,13 +905,30 @@ function initAuthPage() {
         if (authDesc) authDesc.textContent = 'Sign in to explore services, work opportunities, and your local community.';
         if (authExtraFields) authExtraFields.classList.add('hidden');
         if (confirmPasswordGroup) confirmPasswordGroup.classList.add('hidden');
+        if (forgotPasswordControl) forgotPasswordControl.classList.remove('hidden');
         if (submitBtn) submitBtn.textContent = 'Login to KaryaMitra';
       } else {
         if (authHeading) authHeading.textContent = 'Create Account ✨';
         if (authDesc) authDesc.textContent = 'Join KaryaMitra to find verified services, flexible jobs, and neighborhood help.';
         if (authExtraFields) authExtraFields.classList.remove('hidden');
         if (confirmPasswordGroup) confirmPasswordGroup.classList.remove('hidden');
+        if (forgotPasswordControl) forgotPasswordControl.classList.add('hidden');
         if (submitBtn) submitBtn.textContent = 'Create My Account';
+      }
+    });
+  });
+
+  if (forgotPasswordBtn) forgotPasswordBtn.addEventListener('click', () => {
+    const emailInput = document.getElementById('email');
+    openEmailOtpDialog({
+      purpose: 'reset',
+      title: 'Reset your password',
+      email: emailInput ? emailInput.value.trim() : '',
+      resetPassword: true,
+      onSuccess: email => {
+        if (emailInput) emailInput.value = email;
+        if (passInput) passInput.value = '';
+        showAuthStatus('Password reset. Sign in with your new password.');
       }
     });
   });
@@ -1700,6 +1820,7 @@ function createServiceProviderCard(serv) {
         </button>
       ` : `
         <button class="primary-btn sm-btn call-pro-btn" type="button">📞 Call Now</button>
+        <button class="outline-btn sm-btn message-listing-btn" type="button">💬 Message</button>
         <button class="outline-btn sm-btn book-pro-btn" type="button">⚡ Book Service</button>
       `}
     </div>
@@ -1722,9 +1843,15 @@ function createServiceProviderCard(serv) {
   } else {
     card.querySelector('.call-pro-btn').addEventListener('click', () => {
       announceVoiceAction('Opening contact options.');
-      alert(serv.phone
-        ? '📞 Calling ' + (serv.providerName || 'Pro') + ' at ' + serv.phone + '...'
-        : 'No contact phone was provided for this service.');
+      dialPhoneNumber(serv.phone, serv.providerName || 'Pro');
+    });
+    card.querySelector('.message-listing-btn').addEventListener('click', () => {
+      openListingChat({
+        listingType: 'service',
+        listingId: String(serv.id),
+        listingTitle: serv.title,
+        ownerName: serv.providerName
+      });
     });
     card.querySelector('.book-pro-btn').addEventListener('click', async () => {
       const user = getCurrentUser();
@@ -1850,6 +1977,7 @@ function createJobCard(job) {
       ` : `
         <button class="primary-btn sm-btn apply-btn" type="button">⚡ Apply Now</button>
         <button class="outline-btn sm-btn call-employer-btn" type="button">📞 Contact</button>
+        <button class="outline-btn sm-btn message-listing-btn" type="button">💬 Message</button>
       `}
     </div>
   `;
@@ -1903,9 +2031,15 @@ function createJobCard(job) {
     });
     card.querySelector('.call-employer-btn').addEventListener('click', () => {
       announceVoiceAction('Opening contact options.');
-      alert(job.phone
-        ? '📞 Contacting ' + (job.contactName || 'Employer') + ' at ' + job.phone + ' for "' + job.title + '"'
-        : 'No contact phone was provided for this job.');
+      dialPhoneNumber(job.phone, job.contactName || 'Employer');
+    });
+    card.querySelector('.message-listing-btn').addEventListener('click', () => {
+      openListingChat({
+        listingType: 'job',
+        listingId: String(job.id),
+        listingTitle: job.title,
+        ownerName: job.contactName
+      });
     });
   }
 
@@ -2001,6 +2135,7 @@ function createCommunityCard(p) {
         <button class="post-reply-btn helpful-btn" type="button" aria-pressed="${alreadyHelpful}">👍 Helpful (${helpfulCount})</button>
         <button class="post-reply-btn reply-btn" type="button">💬 Reply</button>
         <button class="post-reply-btn call-btn" type="button" style="background: #ecfdf5; color: #059669; border-color: #a7f3d0;">📞 Call</button>
+        <button class="post-reply-btn message-listing-btn" type="button">💬 Message</button>
       `}
     </div>
     <div class="post-replies" aria-live="polite"></div>
@@ -2070,9 +2205,15 @@ function createCommunityCard(p) {
 
     card.querySelector('.call-btn').addEventListener('click', () => {
       announceVoiceAction('Opening contact options.');
-      alert(p.phone
-        ? '📞 Calling ' + (p.contactName || 'Neighbor') + ' at ' + p.phone + ' regarding "' + p.title + '"'
-        : 'No contact phone was provided for this post.');
+      dialPhoneNumber(p.phone, p.contactName || 'Neighbor');
+    });
+    card.querySelector('.message-listing-btn').addEventListener('click', () => {
+      openListingChat({
+        listingType: 'community',
+        listingId: String(p.id),
+        listingTitle: p.title,
+        ownerName: p.contactName
+      });
     });
   }
 
@@ -2154,6 +2295,7 @@ function openFeedbackDialog(record, type, title) {
 function setupHelpSupport() {
   const askButton = document.getElementById('openHelpAssistantBtn');
   const humanButton = document.getElementById('requestHumanSupportBtn');
+  const ticketsButton = document.getElementById('viewMySupportTicketsBtn');
   if (askButton) askButton.addEventListener('click', () => {
     showCustomModal('❔ Help assistant', `
       <div class="help-dialog">
@@ -2171,7 +2313,11 @@ function setupHelpSupport() {
       if (!question || !answer) return;
       answer.classList.remove('hidden');
       answer.textContent = 'Thinking...';
-      const data = await fetchJson('/help', { method: 'POST', body: JSON.stringify({ question }) });
+      const user = getCurrentUser();
+      const data = await fetchJson('/help', {
+        method: 'POST',
+        body: JSON.stringify({ question, email: user.email || '', name: user.name || '' })
+      });
       const response = data && data.answer ? await translateText(data.answer) : 'I could not answer that yet. Please request human support.';
       answer.textContent = response;
       announceVoiceAction(response);
@@ -2213,6 +2359,44 @@ function setupHelpSupport() {
       }
     });
   });
+
+  if (ticketsButton) ticketsButton.addEventListener('click', async () => {
+    const user = getCurrentUser();
+    if (!user.email) return alert('Sign in to view your support tickets.');
+    const data = await fetchJson('/support/my-requests?email=' + encodeURIComponent(user.email));
+    if (!data || !data.success) return alert((data && data.error) || 'Your support tickets could not be loaded.');
+    const ticketsHtml = data.requests.length
+      ? data.requests.map(ticket => `
+          <article class="support-ticket" data-ticket-id="${escapeHtml(ticket.id)}">
+            <div class="support-ticket-heading">
+              <strong>Ticket #${escapeHtml(ticket.id)} · ${escapeHtml(ticket.status)}</strong>
+              <span>${ticket.assignedAgent ? 'Assigned to ' + escapeHtml(ticket.assignedAgent) : 'Not assigned yet'}</span>
+            </div>
+            <p>${escapeHtml(ticket.issue)}</p>
+            <div class="support-ticket-replies">
+              ${(ticket.replies || []).map(reply => `<div class="support-ticket-reply"><strong>${escapeHtml(reply.senderName)} · ${escapeHtml(reply.senderRole)}</strong><p>${escapeHtml(reply.message)}</p><small>${escapeHtml(formatActivityTime(reply.createdAt))}</small></div>`).join('')}
+            </div>
+            <form class="ticket-reply-form">
+              <textarea maxlength="5000" aria-label="Reply to ticket ${escapeHtml(ticket.id)}" placeholder="Reply to support..." required></textarea>
+              <button class="outline-btn sm-btn" type="submit">Reply</button>
+            </form>
+          </article>`).join('')
+      : '<p class="tool-copy">You have not submitted any human support tickets.</p>';
+    showCustomModal('🧑‍💼 My Support Tickets', `<div class="support-ticket-list">${ticketsHtml}</div>`);
+    document.querySelectorAll('.ticket-reply-form').forEach(form => form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const ticket = form.closest('.support-ticket');
+      const input = form.querySelector('textarea');
+      const message = input.value.trim();
+      if (!message) return;
+      const result = await fetchJson('/support/requests/' + encodeURIComponent(ticket.dataset.ticketId) + '/reply', {
+        method: 'POST',
+        body: JSON.stringify({ email: user.email, name: user.name || 'Member', message })
+      });
+      if (!result || !result.success) return alert((result && result.error) || 'Your reply could not be sent.');
+      ticketsButton.click();
+    }));
+  });
 }
 
 function initProfilePage() {
@@ -2232,12 +2416,16 @@ function initProfilePage() {
   const serviceCountBadge = document.getElementById('serviceCountBadge');
   const jobCountBadge = document.getElementById('jobCountBadge');
   const postCountBadge = document.getElementById('postCountBadge');
+  const messageCountBadge = document.getElementById('messageCountBadge');
   const phoneInput = document.getElementById('phoneNumberInput');
   const savePhoneBtn = document.getElementById('saveProfilePhoneBtn');
   const phoneSaveStatus = document.getElementById('profilePhoneSaveStatus');
   const preferencesStatus = document.getElementById('profilePreferencesStatus');
   const languageSelect = document.getElementById('appLanguageSelect');
   const voiceResponseToggle = document.getElementById('voiceResponseToggle');
+  const emailVerificationPanel = document.getElementById('emailVerificationPanel');
+  const verifyEmailBtn = document.getElementById('verifyEmailBtn');
+  const emailVerificationStatus = document.getElementById('emailVerificationStatus');
 
   function normalizePhone(phone) {
     return String(phone || '').replace(/[\s()-]/g, '');
@@ -2329,6 +2517,7 @@ function initProfilePage() {
     const isVerified = Boolean(profile.verified);
     const phoneIsVerified = Boolean(profile.phoneVerified);
     if (verificationBadge) verificationBadge.textContent = isVerified ? '✔ Verified Member' : 'Account not verified';
+    if (emailVerificationPanel) emailVerificationPanel.classList.toggle('hidden', isVerified);
     if (statusEl) statusEl.textContent = profile.active ? 'Active member' : 'Account inactive';
     if (statusSummaryEl) statusSummaryEl.textContent = formatLastSeen(profile.lastLoginAt);
     if (lastSeenEl) lastSeenEl.textContent = formatLastSeen(profile.lastLoginAt);
@@ -2345,6 +2534,24 @@ function initProfilePage() {
 
   if (phoneInput) phoneInput.value = user.phone || '';
   applyProfileVerification(user);
+  if (verifyEmailBtn) verifyEmailBtn.addEventListener('click', () => {
+    if (!user.email) {
+      if (emailVerificationStatus) emailVerificationStatus.textContent = 'Sign in to verify your email address.';
+      return;
+    }
+    openEmailOtpDialog({
+      purpose: 'verify',
+      title: 'Verify your email address',
+      email: user.email,
+      onSuccess: (_email, result) => {
+        if (result.user) Object.assign(user, result.user);
+        else user.verified = true;
+        localStorage.setItem('karyamitraUser', JSON.stringify(user));
+        applyProfileVerification(user);
+        if (emailVerificationStatus) emailVerificationStatus.textContent = 'Email verified successfully.';
+      }
+    });
+  });
   if (savePhoneBtn) savePhoneBtn.addEventListener('click', async () => {
     const phone = phoneInput ? phoneInput.value.trim() : '';
     if (phone && !/^\+?[0-9][0-9\s()-]{4,19}$/.test(phone)) {
@@ -2377,9 +2584,60 @@ function initProfilePage() {
 
   // Interactive Saved History Modals
   const myReqs = document.getElementById('myRequestsCard');
+  const myMessages = document.getElementById('myMessagesCard');
   const myJobs = document.getElementById('myJobsCard');
   const myPosts = document.getElementById('myPostsCard');
   const settings = document.getElementById('accountSettingsCard');
+
+  async function loadMessageThreads() {
+    if (!user.email) {
+      if (messageCountBadge) messageCountBadge.textContent = 'SIGN IN';
+      return [];
+    }
+    const data = await fetchJson('/messages/threads?email=' + encodeURIComponent(user.email));
+    if (!data || !data.success) {
+      if (messageCountBadge) messageCountBadge.textContent = 'UNAVAILABLE';
+      return null;
+    }
+    if (messageCountBadge) messageCountBadge.textContent = (data.totalUnread || 0) + ' UNREAD';
+    return data.threads || [];
+  }
+
+  loadMessageThreads();
+  window.addEventListener('focus', loadMessageThreads);
+  if (myMessages) {
+    const showMessages = async () => {
+      const threads = await loadMessageThreads();
+      if (!threads) return alert('Your message inbox could not be loaded. Please try again.');
+      const threadCards = threads.length
+        ? threads.map(thread => `
+            <button type="button" class="inbox-thread-btn" data-thread-id="${escapeHtml(thread.threadId)}">
+              <span class="inbox-thread-top"><strong>${escapeHtml(thread.listingTitle)}</strong>${thread.unreadCount ? `<span class="action-badge">${thread.unreadCount} unread</span>` : ''}</span>
+              <span>${escapeHtml(thread.otherPartyName || thread.otherPartyEmail)} · ${escapeHtml(thread.otherPartyEmail)}</span>
+              <small>${escapeHtml(thread.lastMessage.text)} · ${escapeHtml(formatActivityTime(thread.lastMessage.createdAt))}</small>
+            </button>`).join('')
+        : '<p class="tool-copy">No direct message conversations yet.</p>';
+      showCustomModal('💬 My Messages', `<div class="inbox-thread-list">${threadCards}</div>`);
+      document.querySelectorAll('.inbox-thread-btn').forEach(button => button.addEventListener('click', () => {
+        const thread = threads.find(item => item.threadId === button.dataset.threadId);
+        if (!thread) return;
+        openListingChat({
+          threadId: thread.threadId,
+          listingType: thread.listingType,
+          listingId: thread.listingId,
+          listingTitle: thread.listingTitle,
+          otherPartyName: thread.otherPartyName
+        });
+      }));
+    };
+    myMessages.addEventListener('click', showMessages);
+    myMessages.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        showMessages();
+      }
+    });
+  }
 
   if (myJobs) {
     myJobs.addEventListener('click', async () => {
@@ -2537,6 +2795,10 @@ window.deleteServiceDirect = async function(id) {
 };
 
 function showCustomModal(title, htmlContent) {
+  if (activeChatRefreshTimer) {
+    clearInterval(activeChatRefreshTimer);
+    activeChatRefreshTimer = null;
+  }
   let modal = document.getElementById('customHistoryModal');
   if (!modal) {
     modal = document.createElement('div');
@@ -2560,6 +2822,76 @@ function showCustomModal(title, htmlContent) {
   modal.classList.add('open');
   modal.addEventListener('click', (e) => {
     if (e.target === modal) modal.classList.remove('open');
+  });
+}
+
+function openEmailOtpDialog({ purpose, title, email, resetPassword, onSuccess }) {
+  showCustomModal(title, `
+    <div class="otp-dialog">
+      <label for="emailOtpAddress">Email address</label>
+      <input id="emailOtpAddress" type="email" autocomplete="email" required value="${escapeHtml(email || '')}" />
+      <button class="outline-btn" id="sendEmailOtpBtn" type="button">Send 6-digit code</button>
+      <div class="email-otp-verify hidden" id="emailOtpVerifyFields">
+        <label for="emailOtpCode">6-digit code</label>
+        <input id="emailOtpCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required />
+        ${resetPassword ? `
+          <label for="emailOtpNewPassword">New password</label>
+          <input id="emailOtpNewPassword" type="password" minlength="6" maxlength="40" autocomplete="new-password" required />
+        ` : ''}
+        <button class="primary-btn" id="verifyEmailOtpBtn" type="button">${resetPassword ? 'Reset password' : 'Verify email'}</button>
+      </div>
+      <p class="otp-verification-status" id="emailOtpStatus" role="status" aria-live="polite"></p>
+    </div>
+  `);
+  const addressInput = document.getElementById('emailOtpAddress');
+  const status = document.getElementById('emailOtpStatus');
+  document.getElementById('sendEmailOtpBtn')?.addEventListener('click', async event => {
+    const address = addressInput ? addressInput.value.trim() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      if (status) status.textContent = 'Enter a valid email address.';
+      return;
+    }
+    const button = event.currentTarget;
+    button.disabled = true;
+    if (status) status.textContent = 'Sending code...';
+    const result = await fetchJson('/auth/send-email-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email: address, purpose })
+    });
+    button.disabled = false;
+    if (!result || !result.success) {
+      if (status) status.textContent = (result && result.error) || 'The email code could not be sent.';
+      return;
+    }
+    document.getElementById('emailOtpVerifyFields')?.classList.remove('hidden');
+    if (status) status.textContent = result.message;
+  });
+  document.getElementById('verifyEmailOtpBtn')?.addEventListener('click', async event => {
+    const address = addressInput ? addressInput.value.trim() : '';
+    const otp = document.getElementById('emailOtpCode')?.value.trim() || '';
+    const newPassword = document.getElementById('emailOtpNewPassword')?.value || '';
+    if (!/^\d{6}$/.test(otp)) {
+      if (status) status.textContent = 'Enter the 6-digit code from your email.';
+      return;
+    }
+    if (resetPassword && newPassword.length < 6) {
+      if (status) status.textContent = 'New password must be at least 6 characters.';
+      return;
+    }
+    const button = event.currentTarget;
+    button.disabled = true;
+    if (status) status.textContent = 'Verifying code...';
+    const result = await fetchJson('/auth/verify-email-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email: address, purpose, otp, ...(resetPassword ? { newPassword } : {}) })
+    });
+    button.disabled = false;
+    if (!result || !result.success) {
+      if (status) status.textContent = (result && result.error) || 'The code could not be verified.';
+      return;
+    }
+    document.getElementById('customHistoryModal')?.classList.remove('open');
+    if (onSuccess) onSuccess(address, result);
   });
 }
 
