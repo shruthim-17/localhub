@@ -5,6 +5,76 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#062a68" />
   <link rel="manifest" href="manifest.json" />
+  <script>
+    (function () {
+      var isNativeContext = (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())
+        || (window.location.protocol === 'https:' && window.location.hostname === 'localhost');
+      var splashAlreadyShown = false;
+      try {
+        splashAlreadyShown = sessionStorage.getItem('karyamitraSplashShown') === '1';
+      } catch (error) {
+        splashAlreadyShown = false;
+      }
+      var isIndexPage = window.location.pathname.split('/').pop().toLowerCase() === 'index.html'
+        || window.location.pathname === '/';
+      if (isNativeContext && splashAlreadyShown && isIndexPage) {
+        try {
+          var savedUser = JSON.parse(localStorage.getItem('karyamitraUser') || 'null');
+          if (savedUser && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(savedUser.email || ''))) {
+            document.documentElement.style.visibility = 'hidden';
+            window.location.replace('home.html');
+            return;
+          }
+        } catch (error) {
+          // Leave the login page visible when stored account data is unavailable.
+        }
+      }
+      if (!isNativeContext || splashAlreadyShown) return;
+
+      window.__karyamitraSplashPending = true;
+      document.documentElement.classList.add('app-launch-splash-pending');
+      window.startKaryaMitraColdSplash = function (page) {
+        var splash = document.createElement('div');
+        var logo = document.createElement('img');
+        splash.id = 'appLaunchSplash';
+        splash.setAttribute('role', 'status');
+        splash.setAttribute('aria-label', 'KaryaMitra is starting');
+        logo.src = 'assets/karyamitra-logo.png';
+        logo.alt = 'KaryaMitra';
+        splash.appendChild(logo);
+        document.body.style.visibility = 'hidden';
+        document.body.insertBefore(splash, document.body.firstChild);
+        splash.style.visibility = 'visible';
+
+        window.setTimeout(function () {
+          try {
+            sessionStorage.setItem('karyamitraSplashShown', '1');
+          } catch (error) {
+            console.warn('Could not persist the launch splash state:', error);
+          }
+
+          var storedUser = null;
+          try {
+            storedUser = JSON.parse(localStorage.getItem('karyamitraUser') || 'null');
+          } catch (error) {
+            storedUser = null;
+          }
+          var hasValidEmail = storedUser && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(storedUser.email || ''));
+          if (page === 'index' && hasValidEmail) {
+            window.location.replace('home.html');
+            return;
+          }
+
+          splash.classList.add('is-fading');
+          window.setTimeout(function () {
+            splash.remove();
+            document.body.style.visibility = '';
+            document.documentElement.classList.remove('app-launch-splash-pending');
+          }, 320);
+        }, 1400);
+      };
+    })();
+  </script>
   <title>KaryaMitra — Home Dashboard</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,6 +82,11 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="home-page">
+  <script>
+    if (window.__karyamitraSplashPending && window.startKaryaMitraColdSplash) {
+      window.startKaryaMitraColdSplash('home');
+    }
+  </script>
   <div class="ambient-bg">
     <div class="orb orb-1"></div>
     <div class="orb orb-2"></div>

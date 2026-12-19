@@ -13,7 +13,9 @@ if (entryPageName === '' || entryPageName === 'index.html' || entryPageName === 
   } catch (error) {
     redirectStoredUserToHome = false;
   }
-  if (redirectStoredUserToHome) window.location.replace('home.html');
+  if (redirectStoredUserToHome && !(entryPageName === 'index.html' && window.__karyamitraSplashPending)) {
+    window.location.replace('home.html');
+  }
 }
 const translationCache = new Map();
 const originalTextByNode = new WeakMap();
