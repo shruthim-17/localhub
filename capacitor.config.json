@@ -2,6 +2,17 @@
   "appId": "com.karyamitra.app",
   "appName": "KaryaMitra",
   "webDir": "dist",
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "launchAutoHide": true,
+      "backgroundColor": "#ffffff",
+      "androidScaleType": "CENTER_INSIDE",
+      "showSpinner": false,
+      "splashFullScreen": true,
+      "splashImmersive": true
+    }
+  },
   "server": {
     "androidScheme": "https"
   }

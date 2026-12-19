@@ -119,6 +119,15 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(login.statusCode, 200, login.body);
   assert.equal(JSON.parse(login.body).user.voiceEnabled, false);
 
+  const heartbeatStartedAt = Date.now();
+  const heartbeat = await request('POST', '/.netlify/functions/api/user/heartbeat', {
+    email: account.email
+  }, '/api/user/heartbeat');
+  assert.equal(heartbeat.statusCode, 200, heartbeat.body);
+  const heartbeatUser = JSON.parse(heartbeat.body).user;
+  assert.ok(Date.parse(heartbeatUser.lastLoginAt) >= heartbeatStartedAt);
+  assert.ok(Date.parse(heartbeatUser.lastLoginAt) <= Date.now());
+
   const missingEmailConfiguration = await request('POST', '/.netlify/functions/api/auth/send-email-otp', {
     email: account.email,
     purpose: 'reset'
@@ -201,6 +210,8 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const jobRecord = JSON.parse(job.body).job;
   assert.equal(jobRecord.ownerEmail, account.email);
   assert.equal(jobRecord.ownerPhone, '+15550100200');
+  assert.equal(jobRecord.city, 'Hyderabad');
+  assert.equal(jobRecord.state, 'Telangana');
   const categorySearch = await request(
     'GET',
     '/.netlify/functions/api/jobs?q=Live%20Category%20Filter',
@@ -337,6 +348,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     '/api/user/profile?email=' + encodeURIComponent(account.email)
   );
   assert.equal(profileWithFeedback.statusCode, 200, profileWithFeedback.body);
+  assert.ok(Date.parse(JSON.parse(profileWithFeedback.body).user.lastLoginAt) >= Date.now() - 5000);
   const recentFeedback = JSON.parse(profileWithFeedback.body).recentFeedbacks[0];
   assert.equal(recentFeedback.authorName, applicantAccount.name);
   assert.equal(recentFeedback.rating, 4);
@@ -364,8 +376,12 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     email: account.email,
     phone: '+919876543210',
     location: 'Secunderabad, Telangana',
+    area: 'Marredpally',
+    city: 'Secunderabad',
+    state: 'Telangana',
     language: 'hi-IN',
     voiceEnabled: false,
+    workerAvailable: true,
     experience: 'Five years local trade experience',
     skills: 'Plumbing, fixture repair',
     bio: 'Local independent professional.'
@@ -374,11 +390,21 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const updatedProfile = JSON.parse(profileUpdate.body).user;
   assert.equal(updatedProfile.phone, '+919876543210');
   assert.equal(updatedProfile.location, 'Secunderabad, Telangana');
+  assert.equal(updatedProfile.area, 'Marredpally');
+  assert.equal(updatedProfile.city, 'Secunderabad');
+  assert.equal(updatedProfile.state, 'Telangana');
   assert.equal(updatedProfile.language, 'hi-IN');
   assert.equal(updatedProfile.voiceEnabled, false);
+  assert.equal(updatedProfile.workerAvailable, true);
   assert.equal(updatedProfile.experience, 'Five years local trade experience');
   assert.equal(updatedProfile.skills, 'Plumbing, fixture repair');
   assert.equal(updatedProfile.bio, 'Local independent professional.');
+  const availabilityOff = await request('PATCH', '/.netlify/functions/api/user/profile', {
+    email: account.email,
+    workerAvailable: false
+  }, '/api/user/profile');
+  assert.equal(availabilityOff.statusCode, 200, availabilityOff.body);
+  assert.equal(JSON.parse(availabilityOff.body).user.workerAvailable, false);
 
   const adminHeaders = { 'x-admin-key': 'karyamitra-admin-dev' };
   const proofImage = 'data:image/jpeg;base64,' + Buffer.from('small test photo').toString('base64');
@@ -716,6 +742,35 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   )).body);
   assert.equal(participantInbox.totalUnread, 1);
   assert.equal(participantInbox.threads[0].lastMessage.text, 'Yes, it is available.');
+  const clearedNotifications = await request('POST', '/.netlify/functions/api/notifications/clear', {
+    email: applicantAccount.email
+  }, '/api/notifications/clear');
+  assert.equal(clearedNotifications.statusCode, 200, clearedNotifications.body);
+  assert.ok(JSON.parse(clearedNotifications.body).notificationsClearedAt);
+  const participantInboxAfterClear = JSON.parse((await request(
+    'GET',
+    '/.netlify/functions/api/messages/threads?email=' + encodeURIComponent(applicantAccount.email),
+    null,
+    '/api/messages/threads?email=' + encodeURIComponent(applicantAccount.email)
+  )).body);
+  assert.equal(participantInboxAfterClear.totalUnread, 0);
+  assert.ok(participantInboxAfterClear.notificationsClearedAt);
+  const messageAfterClear = await request('POST', '/.netlify/functions/api/messages', {
+    listingType: 'service',
+    listingId: serviceRecord.id,
+    threadId: conversation.threadId,
+    senderEmail: account.email,
+    senderName: account.name,
+    text: 'A new message after notification clear.'
+  }, '/api/messages');
+  assert.equal(messageAfterClear.statusCode, 201, messageAfterClear.body);
+  const participantInboxAfterNewMessage = JSON.parse((await request(
+    'GET',
+    '/.netlify/functions/api/messages/threads?email=' + encodeURIComponent(applicantAccount.email),
+    null,
+    '/api/messages/threads?email=' + encodeURIComponent(applicantAccount.email)
+  )).body);
+  assert.equal(participantInboxAfterNewMessage.totalUnread, 1);
   const ownerMessageId = JSON.parse(ownerMessage.body).message.id;
   const unauthorizedMessageDelete = await request('DELETE', '/.netlify/functions/api/messages/' + ownerMessageId, {
     senderEmail: applicantAccount.email
@@ -876,6 +931,38 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   }, '/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/suspend', adminHeaders);
   assert.equal(unblockApplicant.statusCode, 200, unblockApplicant.body);
   assert.equal(JSON.parse(unblockApplicant.body).user.suspended, false);
+
+  const priorityListings = [
+    { title: 'Hyperlocal Priority Area', area: 'Kukatpally', city: 'Hyderabad', state: 'Telangana', location: 'Kukatpally, Hyderabad, Telangana' },
+    { title: 'Hyperlocal Priority City', area: 'Madhapur', city: 'Hyderabad', state: 'Telangana', location: 'Madhapur, Hyderabad, Telangana' },
+    { title: 'Hyperlocal Priority State', area: 'Hanamkonda', city: 'Warangal', state: 'Telangana', location: 'Hanamkonda, Warangal, Telangana' },
+    { title: 'Hyperlocal Priority Other', area: 'Downtown', city: 'Portland', state: 'Oregon', location: 'Downtown, Portland, Oregon' }
+  ];
+  for (const listing of priorityListings) {
+    const created = await request('POST', '/.netlify/functions/api/post', {
+      type: 'job',
+      ...listing,
+      category: 'Hyperlocal Priority',
+      contactName: account.name,
+      email: account.email,
+      phone: '+1 (555) 010-0200'
+    }, '/api/post');
+    assert.equal(created.statusCode, 200, created.body);
+  }
+  const priorityResponse = await request(
+    'GET',
+    '/.netlify/functions/api/jobs?area=Kukatpally&city=Hyderabad&state=Telangana&q=Hyperlocal%20Priority',
+    null,
+    '/api/jobs?area=Kukatpally&city=Hyderabad&state=Telangana&q=Hyperlocal%20Priority'
+  );
+  assert.equal(priorityResponse.statusCode, 200, priorityResponse.body);
+  const priorityResult = JSON.parse(priorityResponse.body);
+  assert.deepEqual(priorityResult.jobs.map(item => item.title), priorityListings.map(item => item.title));
+  assert.deepEqual(priorityResult.jobs.map(item => item.matchTier), ['area', 'city', 'state', undefined]);
+  assert.equal(priorityResult.areaCount, 1);
+  assert.equal(priorityResult.cityCount, 2);
+  assert.equal(priorityResult.stateCount, 3);
+  assert.equal(priorityResult.total, 4);
 });
 
 test('production refuses account and verification requests without persistent configuration', () => {

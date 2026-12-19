@@ -493,6 +493,14 @@ function storeCurrentUser(user) {
   localStorage.setItem('karyamitraUser', JSON.stringify(user));
   localStorage.setItem('karyamitraLanguage', user.language || 'en-US');
   localStorage.setItem('karyamitraVoiceResponses', user.voiceEnabled === true ? 'on' : 'off');
+  if (user.area || user.city || user.state) {
+    localStorage.setItem('karyamitraLocationMeta', JSON.stringify({
+      location: user.location || '',
+      area: user.area || '',
+      city: user.city || '',
+      state: user.state || ''
+    }));
+  }
 }
 
 function getVoiceResponsesEnabled() {
@@ -1206,6 +1214,32 @@ function notificationPreviewText(thread, email) {
   return '💬 ' + (lastMessage.senderName || otherName) + action + title;
 }
 
+function notificationClearStorageKey(email) {
+  return 'karyamitraNotificationsClearedAt:' + String(email || '').trim().toLowerCase();
+}
+
+async function clearNotificationsForUser(email) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const localKey = notificationClearStorageKey(normalizedEmail);
+  localStorage.setItem(localKey, String(Date.now()));
+  updateNotificationBadge(0);
+  const result = await fetchJson('/notifications/clear', {
+    method: 'POST',
+    body: JSON.stringify({ email: normalizedEmail })
+  });
+  if (!result || !result.success) {
+    console.warn('Notifications were cleared on this device but could not sync:', (result && result.error) || 'Request failed.');
+    return null;
+  }
+  const serverTimestamp = new Date(result.notificationsClearedAt || (result.user && result.user.notificationsClearedAt) || 0).getTime();
+  if (serverTimestamp > 0) localStorage.setItem(localKey, String(serverTimestamp));
+  const currentUser = getCurrentUser();
+  if (currentUser.email && currentUser.email.trim().toLowerCase() === normalizedEmail && result.user) {
+    storeCurrentUser({ ...currentUser, ...result.user });
+  }
+  return serverTimestamp;
+}
+
 async function loadNotificationItems() {
   const user = getCurrentUser();
   if (!user.email) return { items: [], unread: 0 };
@@ -1214,13 +1248,22 @@ async function loadNotificationItems() {
     loadMySupportTickets(user.email).catch(() => [])
   ]);
   const email = user.email.toLowerCase();
-  const items = (messageData && messageData.success ? messageData.threads : []).map(thread => ({
-    type: 'message',
-    thread,
-    timestamp: new Date(thread.lastMessage && thread.lastMessage.createdAt || 0).getTime() || 0,
-    unread: Number(thread.unreadCount) > 0,
-    text: notificationPreviewText(thread, email)
-  }));
+  const localClearTimestamp = Number(localStorage.getItem(notificationClearStorageKey(email)) || 0);
+  const serverClearTimestamp = new Date(messageData && messageData.notificationsClearedAt || 0).getTime() || 0;
+  const clearedAt = Math.max(localClearTimestamp, serverClearTimestamp);
+  if (serverClearTimestamp > localClearTimestamp) {
+    localStorage.setItem(notificationClearStorageKey(email), String(serverClearTimestamp));
+  }
+  const items = (messageData && messageData.success ? messageData.threads : []).map(thread => {
+    const timestamp = new Date(thread.lastMessage && thread.lastMessage.createdAt || 0).getTime() || 0;
+    return {
+      type: 'message',
+      thread,
+      timestamp,
+      unread: Number(thread.unreadCount) > 0 && (!clearedAt || timestamp >= clearedAt),
+      text: notificationPreviewText(thread, email)
+    };
+  });
   tickets.forEach(ticket => {
     const replies = ticket.replies || [];
     if (!replies.length) return;
@@ -1233,18 +1276,15 @@ async function loadNotificationItems() {
       type: 'support',
       ticket,
       timestamp: new Date(latestReply.createdAt || ticket.updatedAt || 0).getTime() || 0,
-      unread: latestAgentTime > lastReadAt,
+      unread: latestAgentTime > lastReadAt && (!clearedAt || latestAgentTime >= clearedAt),
       ticketNumber,
       text: (latestReply.senderRole === 'agent' ? '🧑‍💼 ' : '💬 ')
         + (latestReply.senderName || 'Support Agent') + ' replied on #' + ticketNumber
     });
   });
   items.sort((left, right) => right.timestamp - left.timestamp);
-  const supportUnread = items.filter(item => item.type === 'support' && item.unread).length;
-  const messageUnread = messageData && messageData.success
-    ? Number(messageData.totalUnread) || 0
-    : items.filter(item => item.type === 'message' && item.unread).length;
-  return { items: items.slice(0, 10), unread: messageUnread + supportUnread };
+  const unread = items.filter(item => item.unread).length;
+  return { items: items.slice(0, 10), unread };
 }
 
 async function openNotificationsModal() {
@@ -1253,6 +1293,10 @@ async function openNotificationsModal() {
     alert('Sign in to view notifications.');
     return;
   }
+  const clearRequest = clearNotificationsForUser(user.email).catch(error => {
+    console.warn('Notifications could not be cleared:', error);
+    return null;
+  });
   let result;
   try {
     result = await loadNotificationItems();
@@ -1272,7 +1316,20 @@ async function openNotificationsModal() {
       <span class="notification-item-content"><strong>${escapeHtml(targetName)}</strong><span>${escapeHtml(item.text)}</span><small>${escapeHtml(formatFullDateTime(item.timestamp))}</small></span>
     </button>`;
   }).join('') : '<p class="tool-copy">You are all caught up. New messages and support replies will show here.</p>';
-  showCustomModal('🔔 Notifications', `<div class="notification-list">${rows}</div>`);
+  showCustomModal('🔔 Notifications', `
+    <div class="notification-modal-actions">
+      <button class="outline-btn" id="clearNotificationsBtn" type="button">Clear notifications</button>
+    </div>
+    <div class="notification-list">${rows}</div>
+  `);
+  const clearButton = document.getElementById('clearNotificationsBtn');
+  if (clearButton) clearButton.addEventListener('click', () => {
+    clearNotificationsForUser(user.email).catch(error => {
+      console.warn('Notifications could not be cleared:', error);
+    });
+    document.querySelectorAll('.notification-item.is-unread').forEach(item => item.classList.remove('is-unread'));
+    updateNotificationBadge(0);
+  });
   document.querySelectorAll('.notification-item').forEach(button => button.addEventListener('click', () => {
     if (button.dataset.type === 'message') {
       const thread = result.items.find(item => item.type === 'message' && item.thread.threadId === button.dataset.threadId);
@@ -1341,17 +1398,95 @@ async function saveProfileUpdates(updates) {
   return result || { success: false, error: 'Profile update could not be saved.' };
 }
 
-function getSelectedCity() {
-  const location = localStorage.getItem('karyamitraLocation') || getCurrentUser().location || '';
-  const parts = location.split(',').map(part => part.trim()).filter(Boolean);
-  return parts[0] || '';
+function parseLocationMeta(location) {
+  const parts = String(location || '').split(',').map(part => part.trim()).filter(Boolean);
+  if (parts.length >= 3) return { area: parts[0], city: parts[1], state: parts[2] };
+  if (parts.length === 2) return { area: '', city: parts[0], state: parts[1] };
+  return { area: '', city: parts[0] || '', state: '' };
+}
+
+function getSelectedLocationMeta() {
+  const savedMeta = localStorage.getItem('karyamitraLocationMeta');
+  if (savedMeta) {
+    try {
+      const meta = JSON.parse(savedMeta);
+      if (meta && typeof meta === 'object') {
+        return {
+          area: String(meta.area || '').trim(),
+          city: String(meta.city || '').trim(),
+          state: String(meta.state || '').trim()
+        };
+      }
+    } catch (error) {
+      console.warn('Saved location details could not be read:', error);
+    }
+  }
+  const user = getCurrentUser();
+  if (user.area || user.city || user.state) {
+    return {
+      area: String(user.area || '').trim(),
+      city: String(user.city || '').trim(),
+      state: String(user.state || '').trim()
+    };
+  }
+  return parseLocationMeta(localStorage.getItem('karyamitraLocation') || user.location || '');
+}
+
+function getListingLocationMeta(location) {
+  const currentLocation = localStorage.getItem('karyamitraLocation') || '';
+  const profileLocation = getCurrentUser().location || '';
+  const normalizedLocation = String(location || '').trim().toLowerCase();
+  if ([currentLocation, profileLocation].some(saved =>
+    saved && normalizedLocation === saved.trim().toLowerCase())) {
+    return getSelectedLocationMeta();
+  }
+  return parseLocationMeta(location);
 }
 
 function withCity(endpoint) {
-  const city = getSelectedCity();
-  if (!city) return endpoint;
-  const separator = endpoint.includes('?') ? '&' : '?';
-  return endpoint + separator + 'city=' + encodeURIComponent(city);
+  const location = getSelectedLocationMeta();
+  if (!location.area && !location.city && !location.state) return endpoint;
+  const separatorIndex = endpoint.indexOf('?');
+  const path = separatorIndex < 0 ? endpoint : endpoint.slice(0, separatorIndex);
+  const params = new URLSearchParams(separatorIndex < 0 ? '' : endpoint.slice(separatorIndex + 1));
+  ['area', 'city', 'state'].forEach(field => {
+    if (location[field]) params.set(field, location[field]);
+  });
+  return path + '?' + params.toString();
+}
+
+function renderLocationMatchPill(listing) {
+  const tiers = {
+    area: { label: '📍 Your Area', className: 'area' },
+    city: { label: '🏙️ In City', className: 'city' },
+    state: { label: '🗺️ In State', className: 'state' }
+  };
+  const tier = tiers[listing && listing.matchTier];
+  return tier
+    ? `<span class="location-match-pill location-match-${tier.className}">${tier.label}</span>`
+    : '';
+}
+
+function formatHyperlocalCountLabel(data, fallback) {
+  const location = getSelectedLocationMeta();
+  if (!location.area && !location.city && !location.state) return fallback;
+  const count = (field, defaultValue) => {
+    const value = Number(data && data[field]);
+    return Number.isFinite(value) ? value : defaultValue;
+  };
+  const labels = [];
+  if (location.city) labels.push(`${count('cityCount', count('total', 0))} in ${location.city}`);
+  else if (location.state) labels.push(`${count('stateCount', count('total', 0))} in ${location.state}`);
+  else if (location.area) labels.push(`${count('areaCount', count('total', 0))} near ${location.area}`);
+  if (location.area && location.city) labels.push(`${count('areaCount', 0)} near ${location.area}`);
+  return labels.join(' · ') || fallback;
+}
+
+function setHyperlocalCountBadge(badge, data, fallback) {
+  if (!badge) return;
+  const location = getSelectedLocationMeta();
+  badge.classList.toggle('hyperlocal-count', Boolean(location.area || location.city || location.state));
+  badge.textContent = formatHyperlocalCountLabel(data, fallback);
 }
 
 // Check if an item belongs to the current user
@@ -2114,6 +2249,23 @@ function setupUserHeader() {
     const name = String(user.name || '').trim();
     greeting.textContent = name ? timeOfDay + ', ' + name + '!' : 'Welcome to KaryaMitra';
   }
+  const lastHeartbeat = Number(localStorage.getItem('karyamitraLastHeartbeat') || 0);
+  if (user.email && Date.now() - lastHeartbeat > 60 * 1000) {
+    localStorage.setItem('karyamitraLastHeartbeat', String(Date.now()));
+    fetchJson('/user/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify({ email: user.email })
+    }).then(result => {
+      if (!result || !result.success) {
+        console.warn('Last-seen heartbeat could not be saved:', (result && result.error) || 'Request failed.');
+        return;
+      }
+      const currentUser = getCurrentUser();
+      if (String(currentUser.email || '').trim().toLowerCase() === String(user.email).trim().toLowerCase()) {
+        storeCurrentUser({ ...currentUser, ...result.user });
+      }
+    });
+  }
 }
 
 // ========================================================
@@ -2326,6 +2478,9 @@ function initAuthPage() {
             email: (res.user && res.user.email) || email,
             phone: (res.user && res.user.phone) || '',
             location: (res.user && res.user.location) || '',
+            area: (res.user && res.user.area) || '',
+            city: (res.user && res.user.city) || '',
+            state: (res.user && res.user.state) || '',
             language: (res.user && res.user.language) || 'en-US',
             voiceEnabled: Boolean(res.user && res.user.voiceEnabled === true)
           });
@@ -2360,9 +2515,11 @@ function setupLocationManager() {
   const subtext = document.getElementById('homeSubtext');
   const statusPill = document.getElementById('locStatusPill');
   const activeLocations = document.getElementById('activeLocationOptions');
-  const renderLocation = location => {
+  const renderLocation = (location, locationMeta) => {
     if (!subtext) return;
-    const parts = String(location || '').split(',').map(part => part.trim()).filter(Boolean);
+    const meta = locationMeta || getSelectedLocationMeta();
+    const parts = [meta.area, meta.city, meta.state].map(part => String(part || '').trim()).filter(Boolean);
+    if (!parts.length) parts.push(...String(location || '').split(',').map(part => part.trim()).filter(Boolean));
     let activePart = 0;
     const showPart = () => {
       subtext.textContent = parts.length ? parts[activePart] : 'Set your location';
@@ -2414,14 +2571,17 @@ function setupLocationManager() {
             const res = await fetch('https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lon + '&zoom=14&addressdetails=1');
             const data = await res.json();
             
-            const area = data.address.suburb || data.address.neighbourhood || data.address.residential || data.address.city_district || data.address.city || 'Local Area';
-            const city = data.address.city || data.address.state_district || data.address.state || 'Live Location';
-            const locationStr = area + ', ' + city;
-
-            setLocation(locationStr, 'GPS');
+            const address = data.address || {};
+            const meta = {
+              area: address.suburb || address.neighbourhood || address.residential || address.city_district || address.quarter || address.hamlet || '',
+              city: address.city || address.town || address.village || address.municipality || address.state_district || '',
+              state: address.state || ''
+            };
+            const locationStr = [meta.area, meta.city, meta.state].filter(Boolean).join(', ');
+            setLocation(locationStr || 'Live GPS (' + lat.toFixed(2) + ', ' + lon.toFixed(2) + ')', 'GPS', meta);
             modal.classList.remove('open');
           } catch (e) {
-            setLocation('Live GPS (' + lat.toFixed(2) + ', ' + lon.toFixed(2) + ')', 'GPS');
+            setLocation('Live GPS (' + lat.toFixed(2) + ', ' + lon.toFixed(2) + ')', 'GPS', { area: '', city: '', state: '' });
             modal.classList.remove('open');
           } finally {
             useGpsBtn.innerHTML = '🛰️ Detect My Live GPS Location';
@@ -2481,10 +2641,12 @@ function setupLocationManager() {
     });
   }
 
-  function setLocation(loc, type) {
+  function setLocation(loc, type, locationMeta) {
+    const meta = locationMeta || parseLocationMeta(loc);
     localStorage.setItem('karyamitraLocation', loc);
+    localStorage.setItem('karyamitraLocationMeta', JSON.stringify({ location: loc, ...meta }));
     localStorage.setItem('karyamitraLocType', type);
-    renderLocation(loc);
+    renderLocation(loc, meta);
     if (statusPill) statusPill.textContent = type;
     
     const profLoc = document.getElementById('profileLoc');
@@ -2494,9 +2656,10 @@ function setupLocationManager() {
     if (user.email) {
       fetchJson('/user/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ email: user.email, location: loc })
+        body: JSON.stringify({ email: user.email, location: loc, ...meta })
       }).then(res => {
         if (res && res.success) storeCurrentUser({ ...user, ...res.user });
+        else console.warn('Location was saved on this device but could not sync to the profile:', (res && res.error) || 'Request failed.');
       });
     }
     if (document.getElementById('homeJobsGrid') || document.getElementById('servicesListGrid') || document.getElementById('workJobsGrid') || document.getElementById('communityFeedList')) {
@@ -3008,14 +3171,14 @@ async function initServicesPage() {
     if (catGrid) renderCatalogStrip('categoriesGrid', ['services'], { services: data }, false);
 
     if (data && data.services && data.services.length > 0) {
-      if (countBadge) countBadge.textContent = data.total + ' Available';
+      setHyperlocalCountBadge(countBadge, data, data.total + ' Available');
       listGrid.innerHTML = '';
       data.services.forEach(serv => listGrid.appendChild(createServiceProviderCard(serv)));
     } else if (!data) {
       if (countBadge) countBadge.textContent = 'Unavailable';
       listGrid.innerHTML = '<div class="data-state">Service listings are unavailable right now.</div>';
     } else {
-      if (countBadge) countBadge.textContent = '0 Available';
+      setHyperlocalCountBadge(countBadge, data, '0 Available');
       listGrid.innerHTML = '<div class="data-state">No service providers listed yet. Be the first to list!</div>';
     }
     const requestedCategory = new URLSearchParams(window.location.search).get('category');
@@ -3071,6 +3234,7 @@ function createServiceProviderCard(serv) {
     <div>
       <div class="provider-top">
         <span class="provider-category-badge">${getCategoryIconSvg(serv.category || 'Service')} ${escapeHtml(serv.category || 'Service')}</span>
+        ${renderLocationMatchPill(serv)}
         ${owned ? '<span class="owner-pill">👑 YOUR WORK PROFILE</span>' : ''}
         <span class="provider-price">${escapeHtml(serv.price || 'Price not specified')}</span>
       </div>
@@ -3154,15 +3318,63 @@ async function initWorkPage() {
   const countBadge = document.getElementById('jobsCountBadge');
   const toggle = document.getElementById('workerToggleBtn');
 
-  if (toggle && !toggle.dataset.listenerAttached) {
-    toggle.addEventListener('click', () => {
-      toggle.classList.toggle('active');
-      const isActive = toggle.classList.contains('active');
-      alert(isActive 
-        ? '🟢 Worker availability turned ON! Local employers can reach you directly.' 
-        : '⚪ Worker availability turned OFF.');
-    });
-    toggle.dataset.listenerAttached = 'true';
+  if (toggle) {
+    const status = document.getElementById('workerAvailabilityStatus');
+    const user = getCurrentUser();
+    let availabilityChanged = false;
+    const setAvailability = available => {
+      toggle.classList.toggle('active', available);
+      toggle.setAttribute('aria-pressed', available ? 'true' : 'false');
+    };
+    setAvailability(user.workerAvailable === true);
+    toggle.disabled = !user.email || toggle.dataset.saving === 'true';
+    if (status && !user.email) status.textContent = 'Sign in to manage your work availability.';
+    if (!toggle.dataset.listenerAttached) {
+      toggle.addEventListener('click', async () => {
+        const currentUser = getCurrentUser();
+        if (!currentUser.email) return;
+        availabilityChanged = true;
+        const previousValue = currentUser.workerAvailable === true;
+        const nextValue = !previousValue;
+        currentUser.workerAvailable = nextValue;
+        storeCurrentUser(currentUser);
+        setAvailability(nextValue);
+        toggle.dataset.saving = 'true';
+        toggle.disabled = true;
+        if (status) status.textContent = 'Saving availability...';
+        const result = await fetchJson('/user/profile', {
+          method: 'PATCH',
+          body: JSON.stringify({ email: currentUser.email, workerAvailable: nextValue })
+        });
+        if (!result || !result.success) {
+          currentUser.workerAvailable = previousValue;
+          storeCurrentUser(currentUser);
+          setAvailability(previousValue);
+          if (status) status.textContent = (result && result.error) || 'Availability could not be saved. Please try again.';
+        } else {
+          storeCurrentUser({ ...currentUser, ...result.user });
+          if (status) status.textContent = nextValue ? 'You are visible as available to local employers.' : 'Your work availability is off.';
+        }
+        toggle.dataset.saving = 'false';
+        toggle.disabled = !getCurrentUser().email;
+      });
+      toggle.dataset.listenerAttached = 'true';
+    }
+    if (user.email && !toggle.dataset.profileSynced) {
+      toggle.dataset.profileSynced = 'true';
+      fetchJson('/user/profile?email=' + encodeURIComponent(user.email)).then(result => {
+        if (!result || !result.success) {
+          if (status) status.textContent = (result && result.error) || 'Saved availability could not be loaded.';
+          return;
+        }
+        const latestUser = getCurrentUser();
+        if (String(latestUser.email || '').trim().toLowerCase() !== String(user.email).trim().toLowerCase()) return;
+        if (availabilityChanged) return;
+        storeCurrentUser({ ...latestUser, ...result.user });
+        setAvailability(result.user.workerAvailable === true);
+        if (status) status.textContent = '';
+      });
+    }
   }
 
   if (!grid) return;
@@ -3183,7 +3395,7 @@ async function initWorkPage() {
     return;
   }
   if (!data.jobs || data.jobs.length === 0) {
-    if (countBadge) countBadge.textContent = '0 Active Jobs';
+    setHyperlocalCountBadge(countBadge, data, '0 Active Jobs');
     grid.innerHTML = '<div class="data-state">No open positions right now. Post a job to hire!</div>';
     const requestedCategory = new URLSearchParams(window.location.search).get('category');
     if (requestedCategory && CATEGORY_CATALOG.jobs.some(category => category.name === requestedCategory)) {
@@ -3192,7 +3404,7 @@ async function initWorkPage() {
     return;
   }
 
-  if (countBadge) countBadge.textContent = data.jobs.length + ' Active Jobs';
+  setHyperlocalCountBadge(countBadge, data, data.jobs.length + ' Active Jobs');
   grid.innerHTML = '';
   data.jobs.forEach(job => grid.appendChild(createJobCard(job)));
   const requestedCategory = new URLSearchParams(window.location.search).get('category');
@@ -3255,6 +3467,7 @@ function createJobCard(job) {
       </div>
       <p class="job-card-sub" style="margin-top: 0.35rem;">
         📍 ${escapeHtml(job.location || 'Location not specified')} • ⏱️ ${escapeHtml(job.timing || 'Timing not specified')}
+        ${renderLocationMatchPill(job)}
       </p>
       <p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.45; margin: 0.4rem 0;">
         ${escapeHtml(job.description)}
@@ -3380,7 +3593,7 @@ async function initCommunityPage() {
     return;
   }
   if (!data.posts || data.posts.length === 0) {
-    if (countBadge) countBadge.textContent = '0 Updates';
+    setHyperlocalCountBadge(countBadge, data, '0 Updates');
     list.innerHTML = '<div class="data-state">No posts in your neighborhood yet. Share the first update!</div>';
     const requestedCategory = new URLSearchParams(window.location.search).get('category');
     if (requestedCategory && CATEGORY_CATALOG.posts.some(category => category.name === requestedCategory)) {
@@ -3389,7 +3602,7 @@ async function initCommunityPage() {
     return;
   }
 
-  if (countBadge) countBadge.textContent = data.posts.length + ' Updates';
+  setHyperlocalCountBadge(countBadge, data, data.posts.length + ' Updates');
   list.innerHTML = '';
   data.posts.forEach(p => list.appendChild(createCommunityCard(p)));
   const requestedCategory = new URLSearchParams(window.location.search).get('category');
@@ -3472,6 +3685,7 @@ function createCommunityCard(p) {
       <div style="display: flex; gap: 0.4rem; align-items: center;">
         <span class="community-category-icon">${getCategoryIconSvg(category || 'Community')}</span>
         <span class="post-label ${isEmergency ? 'work-tag' : ''}">${escapeHtml(category || 'COMMUNITY')}</span>
+        ${renderLocationMatchPill(p)}
         ${owned ? '<span class="owner-pill">👑 YOUR POST</span>' : ''}
       </div>
       <span class="post-time">📍 ${escapeHtml(p.location || 'Nearby')}</span>
@@ -3758,6 +3972,8 @@ function initProfilePage() {
   const serviceCountBadge = document.getElementById('serviceCountBadge');
   const jobCountBadge = document.getElementById('jobCountBadge');
   const postCountBadge = document.getElementById('postCountBadge');
+  const profileProofsCard = document.getElementById('profileProofsCard');
+  const showProfileProofsBtn = document.getElementById('showProfileProofsBtn');
   const phoneInput = document.getElementById('phoneNumberInput');
   const savePhoneBtn = document.getElementById('saveProfilePhoneBtn');
   const phoneSaveStatus = document.getElementById('profilePhoneSaveStatus');
@@ -3783,6 +3999,26 @@ function initProfilePage() {
   const proofCount = document.getElementById('profileProofCount');
   let emailOtpEnabled = true;
   let cameraStream = null;
+  let profileProofsManuallyRevealed = false;
+
+  function updateProfileProofVisibility(jobCount, serviceCount) {
+    const hasListingsOrProofs = Number(jobCount) > 0 || Number(serviceCount) > 0 || Number(user.proofCount) > 0;
+    if (profileProofsCard) profileProofsCard.hidden = !hasListingsOrProofs && !profileProofsManuallyRevealed;
+    if (showProfileProofsBtn) {
+      showProfileProofsBtn.hidden = hasListingsOrProofs && !profileProofsManuallyRevealed;
+      showProfileProofsBtn.textContent = profileProofsManuallyRevealed
+        ? 'Hide shop/work photo options'
+        : 'I post jobs or services — add shop photo';
+    }
+  }
+
+  if (showProfileProofsBtn) {
+    showProfileProofsBtn.addEventListener('click', () => {
+      profileProofsManuallyRevealed = !profileProofsManuallyRevealed;
+      updateProfileProofVisibility();
+    });
+  }
+  updateProfileProofVisibility();
 
   function normalizePhone(phone) {
     return String(phone || '').replace(/[\s()-]/g, '');
@@ -3844,6 +4080,7 @@ function initProfilePage() {
     applyProfileVerification(user);
     renderRecentFeedbacks(data.recentFeedbacks || []);
     localStorage.setItem('karyamitraUser', JSON.stringify(user));
+    updateProfileProofVisibility();
     return user;
   }
 
@@ -3851,14 +4088,21 @@ function initProfilePage() {
     await syncLatestProfile();
     const data = await fetchJson(historyUrl());
     if (!data || !data.success) return null;
+    updateProfileProofVisibility(data.jobCount, data.serviceCount);
     if (serviceCountBadge) {
-      serviceCountBadge.textContent = (data.bookingCount || 0) + ' BOOKINGS · ' + (data.serviceCount || 0) + ' POSTED';
+      serviceCountBadge.textContent = (data.bookingCount || 0) + 'B · ' + (data.serviceCount || 0) + 'P';
+      serviceCountBadge.title = (data.bookingCount || 0) + ' bookings · ' + (data.serviceCount || 0) + ' posted';
     }
     if (jobCountBadge) {
-      jobCountBadge.textContent = (data.applicationCount || 0) + ' APPLICATIONS · ' + (data.jobCount || 0) + ' POSTED' +
-        (data.fulfilledJobCount ? ' · ' + data.fulfilledJobCount + ' FOUND' : '');
+      jobCountBadge.textContent = (data.applicationCount || 0) + 'A · ' + (data.jobCount || 0) + 'J' +
+        (data.fulfilledJobCount ? ' · ' + data.fulfilledJobCount + 'F' : '');
+      jobCountBadge.title = (data.applicationCount || 0) + ' applications · ' + (data.jobCount || 0) + ' posted' +
+        (data.fulfilledJobCount ? ' · ' + data.fulfilledJobCount + ' found helpers' : '');
     }
-    if (postCountBadge) postCountBadge.textContent = (data.postCount || 0) + ' POSTS';
+    if (postCountBadge) {
+      postCountBadge.textContent = String(data.postCount || 0);
+      postCountBadge.title = (data.postCount || 0) + ' community posts';
+    }
     return data;
   }
 
@@ -4484,22 +4728,231 @@ function setupInteractivePostModal() {
   if (!openBtn || !modal) return;
   setupDynamicPostCategoryOptions();
 
+  const listingProofStates = new WeakMap();
+  const listingProofForms = [jobForm, serviceForm].filter(Boolean);
+
+  function stopListingProofCamera(state) {
+    if (state.stream) state.stream.getTracks().forEach(track => track.stop());
+    state.stream = null;
+    state.video.srcObject = null;
+    state.video.hidden = true;
+    state.captureButton.disabled = true;
+    state.startButton.disabled = !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function';
+  }
+
+  function resetListingProofCapture(form) {
+    const state = listingProofStates.get(form);
+    if (!state) return;
+    stopListingProofCamera(state);
+    state.blob = null;
+    state.captureSource = '';
+    state.capturedAt = '';
+    state.status.textContent = '';
+    state.fallback.classList.add('hidden');
+    state.fileInput.value = '';
+    state.details.open = false;
+  }
+
+  function compressListingProofCanvas(canvas) {
+    return new Promise((resolve, reject) => {
+      const qualities = [0.72, 0.62, 0.52, 0.42];
+      const encodeAt = index => {
+        canvas.toBlob(blob => {
+          if (!blob) {
+            reject(new Error('The photo could not be processed.'));
+            return;
+          }
+          if (blob.size <= 400 * 1024) {
+            resolve(blob);
+          } else if (index + 1 < qualities.length) {
+            encodeAt(index + 1);
+          } else {
+            reject(new Error('The photo is too large to upload. Try a closer or simpler photo.'));
+          }
+        }, 'image/jpeg', qualities[index]);
+      };
+      encodeAt(0);
+    });
+  }
+
+  function fitImageToCanvas(canvas, image) {
+    const sourceWidth = image.naturalWidth || image.videoWidth || image.width;
+    const sourceHeight = image.naturalHeight || image.videoHeight || image.height;
+    if (!sourceWidth || !sourceHeight) throw new Error('The photo has no readable image dimensions.');
+    const scale = Math.min(1, 800 / Math.max(sourceWidth, sourceHeight));
+    canvas.width = Math.max(1, Math.round(sourceWidth * scale));
+    canvas.height = Math.max(1, Math.round(sourceHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Photo processing is unavailable in this browser.');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  }
+
+  function rememberListingProof(form, state, blob, captureSource) {
+    state.blob = blob;
+    state.captureSource = captureSource;
+    state.capturedAt = new Date().toISOString();
+    state.status.textContent = 'Photo ready. It will upload when you publish this listing.';
+  }
+
+  function setupListingProofCapture(form) {
+    const details = form.querySelector('[data-listing-proof-capture]');
+    if (!details) return;
+    const state = {
+      details,
+      video: details.querySelector('[data-proof-video]'),
+      canvas: details.querySelector('[data-proof-canvas]'),
+      startButton: details.querySelector('[data-proof-start]'),
+      captureButton: details.querySelector('[data-proof-capture]'),
+      fallback: details.querySelector('[data-proof-fallback]'),
+      fileInput: details.querySelector('[data-proof-file]'),
+      kind: details.querySelector('[data-proof-kind]'),
+      caption: details.querySelector('[data-proof-caption]'),
+      status: details.querySelector('[data-proof-status]'),
+      stream: null,
+      blob: null,
+      captureSource: '',
+      capturedAt: ''
+    };
+    listingProofStates.set(form, state);
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+      state.startButton.disabled = true;
+      state.fallback.classList.remove('hidden');
+      state.status.textContent = 'Live camera is unsupported here. Use the device camera option.';
+    }
+
+    state.startButton.addEventListener('click', async () => {
+      state.status.textContent = 'Opening the live camera...';
+      state.startButton.disabled = true;
+      try {
+        state.stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+          audio: false
+        });
+        state.video.srcObject = state.stream;
+        state.video.hidden = false;
+        await state.video.play();
+        state.captureButton.disabled = false;
+        state.status.textContent = 'Camera ready. Capture a current workplace or tools photo.';
+        state.fallback.classList.add('hidden');
+      } catch (error) {
+        stopListingProofCamera(state);
+        state.fallback.classList.remove('hidden');
+        state.status.textContent = 'Live camera could not start. Use the device camera option instead.';
+      } finally {
+        state.startButton.disabled = Boolean(state.stream) || !navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function';
+      }
+    });
+
+    state.captureButton.addEventListener('click', async () => {
+      if (!state.video.videoWidth || !state.video.videoHeight) {
+        state.status.textContent = 'Wait for the camera preview, then capture again.';
+        return;
+      }
+      try {
+        fitImageToCanvas(state.canvas, state.video);
+        const blob = await compressListingProofCanvas(state.canvas);
+        rememberListingProof(form, state, blob, 'live_camera');
+        stopListingProofCamera(state);
+      } catch (error) {
+        state.status.textContent = error.message;
+      }
+    });
+
+    state.fileInput.addEventListener('change', async () => {
+      const file = state.fileInput.files && state.fileInput.files[0];
+      if (!file) return;
+      const objectUrl = URL.createObjectURL(file);
+      const image = new Image();
+      image.onload = async () => {
+        try {
+          fitImageToCanvas(state.canvas, image);
+          const blob = await compressListingProofCanvas(state.canvas);
+          rememberListingProof(form, state, blob, 'fallback_camera');
+        } catch (error) {
+          state.status.textContent = error.message;
+        } finally {
+          URL.revokeObjectURL(objectUrl);
+        }
+      };
+      image.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        state.status.textContent = 'The selected camera photo could not be read.';
+      };
+      image.src = objectUrl;
+    });
+  }
+
+  listingProofForms.forEach(setupListingProofCapture);
+
+  async function uploadListingProof(form) {
+    const state = listingProofStates.get(form);
+    if (!state || !state.blob) return { success: true, skipped: true };
+    const currentUser = getCurrentUser();
+    if (!currentUser.email) return { success: false, error: 'Sign in again before uploading the verification photo.' };
+    try {
+      const imageData = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('The captured photo could not be prepared for upload.'));
+        reader.readAsDataURL(state.blob);
+      });
+      const locationInput = form.querySelector('#jobLocationInput, #serviceLocationInput');
+      const result = await fetchJson('/user/proofs', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: currentUser.email,
+          kind: state.kind.value,
+          caption: state.caption.value.trim(),
+          location: locationInput ? locationInput.value.trim() : '',
+          capturedAt: state.capturedAt,
+          captureSource: state.captureSource,
+          imageData
+        })
+      });
+      if (result && result.success) {
+        storeCurrentUser({ ...getCurrentUser(), ...result.user });
+        state.blob = null;
+        return { success: true };
+      }
+      return { success: false, error: (result && result.error) || 'The listing was published, but its photo could not be uploaded.' };
+    } catch (error) {
+      return { success: false, error: error.message || 'The listing was published, but its photo could not be uploaded.' };
+    }
+  }
+
+  function clearListingProofCaptures() {
+    listingProofForms.forEach(resetListingProofCapture);
+  }
+
   openBtn.addEventListener('click', () => {
     resetPostModal();
     modal.classList.add('open');
   });
 
-  if (closeBtn) closeBtn.addEventListener('click', () => modal.classList.remove('open'));
+  if (closeBtn) closeBtn.addEventListener('click', () => {
+    clearListingProofCaptures();
+    modal.classList.remove('open');
+  });
   document.querySelectorAll('.close-modal-step-btn').forEach(btn => {
-    btn.addEventListener('click', () => modal.classList.remove('open'));
+    btn.addEventListener('click', () => {
+      clearListingProofCaptures();
+      modal.classList.remove('open');
+    });
   });
 
   document.querySelectorAll('.back-to-type-btn').forEach(btn => {
-    btn.addEventListener('click', () => resetPostModal());
+    btn.addEventListener('click', () => {
+      clearListingProofCaptures();
+      resetPostModal();
+    });
   });
 
   modal.addEventListener('click', (e) => {
-    if (e.target === modal) modal.classList.remove('open');
+    if (e.target === modal) {
+      clearListingProofCaptures();
+      modal.classList.remove('open');
+    }
   });
 
   const selectJobBtn = document.getElementById('selectJobTypeBtn');
@@ -4540,13 +4993,19 @@ function setupInteractivePostModal() {
         location: document.getElementById('jobLocationInput').value.trim(),
         description: document.getElementById('jobDescInput').value.trim()
       };
+      Object.assign(payload, getListingLocationMeta(payload.location));
 
       const res = await fetchJson('/post', { method: 'POST', body: JSON.stringify(payload) });
 
       if (res && res.success) {
+        const proofResult = await uploadListingProof(jobForm);
         modal.classList.remove('open');
         announceVoiceAction('Your job post was accepted and published.');
-        alert('🎉 Job Opening published live! It is now visible on the Work and Home pages.');
+        alert(proofResult.success
+          ? '🎉 Job Opening published live! It is now visible on the Work and Home pages.' +
+            (proofResult.skipped ? '' : ' Your live workplace photo was uploaded for verification.')
+          : 'Your job was published, but the verification photo could not be uploaded: ' + proofResult.error);
+        clearListingProofCaptures();
         if (window.location.pathname.includes('work')) initWorkPage();
         else if (window.location.pathname.includes('home')) initHomePage();
         else window.location.href = 'work.html';
@@ -4570,13 +5029,19 @@ function setupInteractivePostModal() {
         location: document.getElementById('serviceLocationInput').value.trim(),
         description: document.getElementById('serviceDescInput').value.trim()
       };
+      Object.assign(payload, getListingLocationMeta(payload.location));
 
       const res = await fetchJson('/post', { method: 'POST', body: JSON.stringify(payload) });
 
       if (res && res.success) {
+        const proofResult = await uploadListingProof(serviceForm);
         modal.classList.remove('open');
         announceVoiceAction('Your service post was accepted and published.');
-        alert('🎉 Your Service has been listed live! Neighbors can now call and book you.');
+        alert(proofResult.success
+          ? '🎉 Your Service has been listed live! Neighbors can now call and book you.' +
+            (proofResult.skipped ? '' : ' Your live shop/work photo was uploaded for verification.')
+          : 'Your service was published, but the verification photo could not be uploaded: ' + proofResult.error);
+        clearListingProofCaptures();
         if (window.location.pathname.includes('services')) initServicesPage();
         else window.location.href = 'services.html';
       } else {
@@ -4598,6 +5063,7 @@ function setupInteractivePostModal() {
         location: document.getElementById('communityLocationInput').value.trim(),
         description: document.getElementById('communityDescInput').value.trim()
       };
+      Object.assign(payload, getListingLocationMeta(payload.location));
 
       const res = await fetchJson('/post', { method: 'POST', body: JSON.stringify(payload) });
 

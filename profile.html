@@ -8,7 +8,7 @@
   <title>KaryaMitra — My Profile</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="profile-page">
@@ -30,7 +30,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
           <span class="notification-badge" id="notifBadge" hidden>0</span>
         </button>
-        <button class="icon-btn" id="logoutBtn" type="button" title="Sign Out">🚪</button>
+        <button class="icon-btn" id="logoutBtn" type="button" title="Sign Out" aria-label="Sign Out">
+          <svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4m4-4H9" fill="none" stroke="#0b4ec4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 4v4" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
       </div>
     </header>
 
@@ -71,9 +73,14 @@
     </section>
 
     <section class="profile-tools-grid">
+      <button class="outline-btn profile-proof-reveal-btn" id="showProfileProofsBtn" type="button" hidden>
+        I post jobs or services — add shop photo
+      </button>
       <article class="profile-tool-card phone-verification-panel">
         <div class="tool-heading">
-          <div class="tool-icon">🔐</div>
+          <div class="tool-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M6 10V7a6 6 0 0 1 12 0v3" fill="none" stroke="#0b4ec4" stroke-width="2" stroke-linecap="round"/><rect x="4" y="10" width="16" height="11" rx="2.5" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M12 14v3" stroke="#ff6b00" stroke-width="2" stroke-linecap="round"/></svg>
+          </div>
           <div>
             <p class="eyebrow">PROFILE</p>
             <h2>Phone number</h2>
@@ -90,7 +97,9 @@
         </div>
         <div class="email-verification-panel" id="emailVerificationPanel">
           <div class="tool-heading">
-            <div class="tool-icon">✉️</div>
+            <div class="tool-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="m4 7 8 6 8-6" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
             <div>
               <p class="eyebrow">ACCOUNT SECURITY</p>
               <h2>Email verification</h2>
@@ -104,7 +113,9 @@
 
       <article class="profile-tool-card voice-preferences-panel">
         <div class="tool-heading">
-          <div class="tool-icon">🎙️</div>
+          <div class="tool-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M6 11a6 6 0 0 0 12 0M12 17v4m-4 0h8" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </div>
           <div>
             <p class="eyebrow">VOICE ACCESS</p>
             <h2>Talk to KaryaMitra</h2>
@@ -138,9 +149,11 @@
         <p class="otp-verification-status" id="profilePreferencesStatus" role="status" aria-live="polite"></p>
       </article>
 
-      <article class="profile-tool-card profile-proof-editor">
+      <article class="profile-tool-card profile-proof-editor" id="profileProofsCard" hidden>
         <div class="tool-heading">
-          <div class="tool-icon">📷</div>
+          <div class="tool-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a1 1 0 0 1 1-1Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="#ff6b00" stroke-width="1.8"/></svg>
+          </div>
           <div><p class="eyebrow">LIVE CAMERA VERIFICATION</p><h2>Live Shop / Work Photos</h2></div>
         </div>
         <p class="tool-copy">Capture a current photo of your shop, workplace, or tools. Live camera photos verify immediately; admins can review or revoke verification.</p>
@@ -168,7 +181,7 @@
             </div>
             <div class="proof-camera-actions">
               <button class="outline-btn" id="startShopWorkCameraBtn" type="button">Start Live Camera</button>
-              <button class="primary-btn" id="captureShopWorkPhotoBtn" type="button" disabled>📸 Capture Live Photo</button>
+              <button class="primary-btn" id="captureShopWorkPhotoBtn" type="button" disabled><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3" fill="none" stroke="#ff6b00" stroke-width="1.8"/></svg>Capture Live Photo</button>
             </div>
             <div class="proof-camera-fallback hidden" id="proofCameraFallback">
               <p class="tool-copy">Live camera is unavailable. Use your device camera capture instead.</p>
@@ -190,7 +203,9 @@
 
     <section class="profile-help-card" id="helpSupportCard">
       <div class="tool-heading">
-        <div class="tool-icon">❔</div>
+        <div class="tool-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M9.6 9a2.5 2.5 0 1 1 4.2 1.8c-1.1 1-1.8 1.3-1.8 2.7m0 3h.01" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </div>
         <div>
           <p class="eyebrow">HELP DESK</p>
           <h2>Help & Support</h2>
@@ -232,56 +247,60 @@
 
       <div class="card-grid profile-history-grid">
         <div class="action-card" id="myRequestsCard">
-          <div class="action-top">
-            <span class="action-icon">📋</span>
-            <span class="action-badge" id="serviceCountBadge">Loading…</span>
-            <h3>My Service Requests</h3>
-            <p>Track your active bookings, quotes, and pros</p>
+          <span class="action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M9 4.5V3h6v1.5M8.5 10h7M8.5 14h4" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </span>
+          <div class="action-copy">
+            <h3>Service requests</h3>
+            <p>Bookings and providers</p>
           </div>
-          <span class="action-arrow">→</span>
+          <div class="action-meta"><span class="action-badge" id="serviceCountBadge">Loading…</span><span class="action-arrow" aria-hidden="true">→</span></div>
         </div>
 
         <div class="action-card" id="myJobsCard">
-          <div class="action-top">
-            <span class="action-icon">💼</span>
-            <span class="action-badge" id="jobCountBadge">Loading…</span>
-            <h3>My Jobs & Applications</h3>
-            <p>Review hired helpers and shift applicants</p>
+          <span class="action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-13 5h18m-11 0v2h4v-2" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <div class="action-copy">
+            <h3>Jobs & applications</h3>
+            <p>Your listings and shifts</p>
           </div>
-          <span class="action-arrow">→</span>
+          <div class="action-meta"><span class="action-badge" id="jobCountBadge">Loading…</span><span class="action-arrow" aria-hidden="true">→</span></div>
         </div>
 
         <div class="action-card" id="myPostsCard">
-          <div class="action-top">
-            <span class="action-icon">💬</span>
-            <span class="action-badge" id="postCountBadge">Loading…</span>
-            <h3>My Community Posts</h3>
-            <p>View neighborhood notices and replies</p>
+          <span class="action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-5 4v-4.7A2.5 2.5 0 0 1 4 13.5Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8" stroke-linejoin="round"/><circle cx="9" cy="9.5" r="1" fill="#ff6b00"/><circle cx="12" cy="9.5" r="1" fill="#ff6b00"/><circle cx="15" cy="9.5" r="1" fill="#ff6b00"/></svg>
+          </span>
+          <div class="action-copy">
+            <h3>Community posts</h3>
+            <p>Notices and replies</p>
           </div>
-          <span class="action-arrow">→</span>
+          <div class="action-meta"><span class="action-badge" id="postCountBadge">Loading…</span><span class="action-arrow" aria-hidden="true">→</span></div>
         </div>
 
         <div class="action-card" id="accountSettingsCard">
-          <div class="action-top">
-            <span class="action-icon">⚙️</span>
-            <span class="action-badge">SETTINGS</span>
-            <h3>Account & Privacy</h3>
-            <p>Manage security, password, fulfilled jobs, and alerts</p>
+          <span class="action-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="m10 3-.4 2.1a7.3 7.3 0 0 0-1.6.9L6 5.2 4.2 7l.8 2a7.3 7.3 0 0 0-.5 1.8L2.5 12v2.5l2 .7a7.3 7.3 0 0 0 .8 1.6l-.8 2 1.8 1.8 2-.8a7.3 7.3 0 0 0 1.7.6l.7 2h2.5l.7-2a7.3 7.3 0 0 0 1.7-.7l2 .8 1.8-1.8-.8-2a7.3 7.3 0 0 0 .6-1.7l2-.7v-2.5l-2-.7a7.3 7.3 0 0 0-.6-1.7l.8-2L17.6 5l-2 .8a7.3 7.3 0 0 0-1.7-.7l-.7-2Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.4" stroke-linejoin="round"/><circle cx="12" cy="13" r="3" fill="none" stroke="#ff6b00" stroke-width="1.8"/></svg>
+          </span>
+          <div class="action-copy">
+            <h3>Account & privacy</h3>
+            <p>Security, password and alerts</p>
           </div>
-          <span class="action-arrow">→</span>
+          <div class="action-meta"><span class="action-badge">SETTINGS</span><span class="action-arrow" aria-hidden="true">→</span></div>
         </div>
       </div>
     </section>
 
     <!-- Floating Bottom Navigation -->
     <nav class="bottom-nav">
-      <a href="home.html" class="nav-item" title="Home">🏠<span>Home</span></a>
-      <a href="services.html" class="nav-item" title="Services">🛠️<span>Services</span></a>
-      <a href="details.html" class="nav-item" title="Platform Details">🌐<span>Platform</span></a>
-      <button class="nav-item post-btn" id="openPostSheetBtn" type="button" title="Post">➕<span>Post</span></button>
-      <a href="work.html" class="nav-item" title="Work">💼<span>Work</span></a>
-      <a href="community.html" class="nav-item" title="Community">🤝<span>Community</span></a>
-      <a href="profile.html" class="nav-item active" title="Profile">👤<span>Profile</span></a>
+      <a href="home.html" class="nav-item" title="Home"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8v9h-6v-6H9v6H3Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20v-6h6v6" fill="none" stroke="#ff6b00" stroke-width="1.8"/></svg><span>Home</span></a>
+      <a href="services.html" class="nav-item" title="Services"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6a5 5 0 0 0-6.3 6.3L3 17l4 4 4.7-4.7A5 5 0 0 0 18 10l-3 3-4-4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.7" stroke-linejoin="round"/><path d="m14 6 4-3 4 4-3 4" fill="none" stroke="#ff6b00" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Services</span></a>
+      <a href="details.html" class="nav-item" title="Platform Details"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" fill="none" stroke="#ff6b00" stroke-width="1.5"/></svg><span>Platform</span></a>
+      <button class="nav-item post-btn" id="openPostSheetBtn" type="button" title="Post"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#fff7ed" stroke="#ff6b00" stroke-width="1.8"/><path d="M12 7v10M7 12h10" stroke="#0b4ec4" stroke-width="2" stroke-linecap="round"/></svg><span>Post</span></button>
+      <a href="work.html" class="nav-item" title="Work"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-13 5h18m-11 0v2h4v-2" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Work</span></a>
+      <a href="community.html" class="nav-item" title="Community"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5l-4 3v-3H6a2 2 0 0 1-2-2Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10h8m-8 3h5" stroke="#ff6b00" stroke-width="1.7" stroke-linecap="round"/></svg><span>Community</span></a>
+      <a href="profile.html" class="nav-item active" title="Profile"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M4 21a8 8 0 0 1 16 0" fill="#fff7ed" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg><span>Profile</span></a>
     </nav>
   </div>
 
@@ -300,7 +319,7 @@
 
         <div class="post-type-grid">
           <div class="post-type-card" id="selectJobTypeBtn">
-            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;">💼</div>
+            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;"><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-13 5h18" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg></div>
             <div class="post-type-info">
               <h3>Post a Job / Need Worker</h3>
               <p>Hire helpers, technicians, delivery riders, or shift workers</p>
@@ -309,7 +328,7 @@
           </div>
 
           <div class="post-type-card" id="selectServiceTypeBtn">
-            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;">🛠️</div>
+            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;"><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6a5 5 0 0 0-6.3 6.3L3 17l4 4 4.7-4.7A5 5 0 0 0 18 10l-3 3-4-4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.7" stroke-linejoin="round"/><path d="m14 6 4-3 4 4-3 4" fill="none" stroke="#ff6b00" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
             <div class="post-type-info">
               <h3>Offer a Local Service</h3>
               <p>List your skills, hourly or visit rates as a verified provider</p>
@@ -318,7 +337,7 @@
           </div>
 
           <div class="post-type-card" id="selectCommunityTypeBtn">
-            <div class="post-type-icon" style="color: #ff6b00; background: #fff7ed;">🤝</div>
+            <div class="post-type-icon" style="color: #ff6b00; background: #fff7ed;"><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5l-4 3v-3H6a2 2 0 0 1-2-2Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10h8m-8 3h5" stroke="#ff6b00" stroke-width="1.7" stroke-linecap="round"/></svg></div>
             <div class="post-type-info">
               <h3>Community Help or Notice</h3>
               <p>Ask for emergency blood/help, share neighborhood notices or events</p>
@@ -331,9 +350,34 @@
       <!-- STEP 2A: JOB FORM -->
       <form id="jobFormView" class="post-form hidden">
         <div class="modal-step-header">
-          <h2>💼 Post a Job Opening</h2>
+          <h2><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-13 5h18" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg>Post a Job Opening</h2>
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>
         </div>
+
+        <details class="listing-proof-capture" data-listing-proof-capture>
+          <summary><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3" fill="none" stroke="#ff6b00" stroke-width="1.8"/></svg>Add optional live workplace photo</summary>
+          <p class="tool-copy">A current workplace or tools photo is uploaded with your job post.</p>
+          <label>Photo type
+            <select data-proof-kind>
+              <option value="workplace" selected>Workplace</option>
+              <option value="office">Office</option>
+              <option value="tools">Tools / work in progress</option>
+              <option value="other">Other work proof</option>
+            </select>
+          </label>
+          <label>Caption <input data-proof-caption type="text" maxlength="120" placeholder="What does this photo show?" /></label>
+          <video data-proof-video autoplay muted playsinline hidden></video>
+          <canvas data-proof-canvas hidden></canvas>
+          <div class="listing-proof-actions">
+            <button class="outline-btn" data-proof-start type="button">Start Live Camera</button>
+            <button class="primary-btn" data-proof-capture type="button" disabled><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3" fill="none" stroke="#ff6b00" stroke-width="1.8"/></svg>Capture Live Photo</button>
+          </div>
+          <div class="listing-proof-fallback hidden" data-proof-fallback>
+            <p class="tool-copy">Live camera is unavailable. Use your device camera capture instead.</p>
+            <input data-proof-file type="file" accept="image/*" capture="environment" />
+          </div>
+          <p class="otp-verification-status" data-proof-status role="status" aria-live="polite"></p>
+        </details>
 
         <div class="form-group">
           <label>Job Title / Name of Work *</label>
@@ -379,16 +423,42 @@
 
         <div class="form-actions-row">
           <button type="button" class="outline-btn back-to-type-btn">← Back</button>
-          <button type="submit" class="primary-btn" style="background: var(--work-gradient);">🚀 Publish Job Opening</button>
+          <button type="submit" class="primary-btn" style="background: var(--work-gradient);"><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16" fill="none" stroke="#0b4ec4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 3v8" stroke="#ff6b00" stroke-width="2.2" stroke-linecap="round"/></svg>Publish Job Opening</button>
         </div>
       </form>
 
       <!-- STEP 2B: SERVICE FORM -->
       <form id="serviceFormView" class="post-form hidden">
         <div class="modal-step-header">
-          <h2>🛠️ List Your Service</h2>
+          <h2><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6a5 5 0 0 0-6.3 6.3L3 17l4 4 4.7-4.7A5 5 0 0 0 18 10l-3 3-4-4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.7" stroke-linejoin="round"/><path d="m14 6 4-3 4 4-3 4" fill="none" stroke="#ff6b00" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>List Your Service</h2>
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>
         </div>
+
+        <details class="listing-proof-capture" data-listing-proof-capture>
+          <summary><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3" fill="none" stroke="#ff6b00" stroke-width="1.8"/></svg>Add optional live shop / tools photo</summary>
+          <p class="tool-copy">A current shop, workplace, or tools photo is uploaded with your service profile.</p>
+          <label>Photo type
+            <select data-proof-kind>
+              <option value="tools" selected>Tools / work in progress</option>
+              <option value="shopfront">Shopfront</option>
+              <option value="office">Office / workplace</option>
+              <option value="workplace">Workplace</option>
+              <option value="other">Other work proof</option>
+            </select>
+          </label>
+          <label>Caption <input data-proof-caption type="text" maxlength="120" placeholder="What does this photo show?" /></label>
+          <video data-proof-video autoplay muted playsinline hidden></video>
+          <canvas data-proof-canvas hidden></canvas>
+          <div class="listing-proof-actions">
+            <button class="outline-btn" data-proof-start type="button">Start Live Camera</button>
+            <button class="primary-btn" data-proof-capture type="button" disabled><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3" fill="none" stroke="#ff6b00" stroke-width="1.8"/></svg>Capture Live Photo</button>
+          </div>
+          <div class="listing-proof-fallback hidden" data-proof-fallback>
+            <p class="tool-copy">Live camera is unavailable. Use your device camera capture instead.</p>
+            <input data-proof-file type="file" accept="image/*" capture="environment" />
+          </div>
+          <p class="otp-verification-status" data-proof-status role="status" aria-live="polite"></p>
+        </details>
 
         <div class="form-row">
           <div class="form-group">
@@ -430,14 +500,14 @@
 
         <div class="form-actions-row">
           <button type="button" class="outline-btn back-to-type-btn">← Back</button>
-          <button type="submit" class="primary-btn">🛠️ List My Service</button>
+          <button type="submit" class="primary-btn"><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6a5 5 0 0 0-6.3 6.3L3 17l4 4 4.7-4.7A5 5 0 0 0 18 10l-3 3-4-4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.7" stroke-linejoin="round"/><path d="m14 6 4-3 4 4-3 4" fill="none" stroke="#ff6b00" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>List My Service</button>
         </div>
       </form>
 
       <!-- STEP 2C: COMMUNITY FORM -->
       <form id="communityFormView" class="post-form hidden">
         <div class="modal-step-header">
-          <h2>🤝 Post in Community</h2>
+          <h2><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5l-4 3v-3H6a2 2 0 0 1-2-2Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10h8m-8 3h5" stroke="#ff6b00" stroke-width="1.7" stroke-linecap="round"/></svg>Post in Community</h2>
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>
         </div>
 
@@ -475,7 +545,7 @@
 
         <div class="form-actions-row">
           <button type="button" class="outline-btn back-to-type-btn">← Back</button>
-          <button type="submit" class="primary-btn" style="background: var(--community-gradient);">🤝 Publish to Community</button>
+          <button type="submit" class="primary-btn" style="background: var(--community-gradient);"><svg class="profile-brand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16" fill="none" stroke="#0b4ec4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 3v8" stroke="#ff6b00" stroke-width="2.2" stroke-linecap="round"/></svg>Publish to Community</button>
         </div>
       </form>
 
