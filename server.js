@@ -49,7 +49,7 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(bodyParser.json());
+app.use(bodyParser.json({ limit: '700kb' }));
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(express.static(path.join(__dirname)));
 
@@ -157,6 +157,7 @@ const supportRecords = [];
 const messageRecords = [];
 const helpLogRecords = [];
 const emailOtpRecords = [];
+const reportRecords = [];
 
 const configuredMongoUri = process.env.MONGODB_URI;
 const mongoUri = configuredMongoUri || 'mongodb://127.0.0.1:27017/karyamitra';
@@ -190,6 +191,20 @@ const userSchema = new mongoose.Schema({
   location: String,
   verified: Boolean,
   phoneVerified: Boolean,
+  experience: String,
+  skills: String,
+  bio: String,
+  verificationStatus: { type: String, enum: ['none', 'pending', 'verified'], default: 'none' },
+  suspended: { type: Boolean, default: false },
+  verificationProofs: [{
+    id: Number,
+    kind: String,
+    imageData: String,
+    caption: String,
+    location: String,
+    capturedAt: String,
+    captureSource: { type: String, enum: ['live_camera', 'fallback_camera'], default: 'fallback_camera' }
+  }],
   trustScore: { type: Number, default: null },
   ratingCount: { type: Number, default: 0 },
   language: { type: String, default: 'en-US' },
@@ -201,6 +216,7 @@ const userSchema = new mongoose.Schema({
 const jobSchema = new mongoose.Schema({
   id: Number,
   title: String,
+  category: String,
   salary: String,
   timing: String,
   location: String,
@@ -343,6 +359,18 @@ const emailOtpSchema = new mongoose.Schema({
 }, { timestamps: true });
 emailOtpSchema.index({ email: 1, purpose: 1 }, { unique: true });
 
+const reportSchema = new mongoose.Schema({
+  id: { type: Number, required: true },
+  targetType: { type: String, enum: ['job', 'service', 'community', 'message'], required: true },
+  targetId: { type: String, required: true },
+  targetEmail: { type: String, required: true, lowercase: true, trim: true },
+  reporterEmail: { type: String, required: true, lowercase: true, trim: true },
+  reason: { type: String, required: true },
+  details: { type: String, default: '' },
+  status: { type: String, enum: ['open', 'resolved'], default: 'open' },
+  createdAt: { type: Date, default: Date.now }
+}, { versionKey: false });
+
 const User = mongoose.models.KaryaMitraUser || mongoose.model('KaryaMitraUser', userSchema);
 const Job = mongoose.models.KaryaMitraJob || mongoose.model('KaryaMitraJob', jobSchema);
 const Service = mongoose.models.KaryaMitraService || mongoose.model('KaryaMitraService', serviceSchema);
@@ -354,6 +382,7 @@ const SupportRequest = mongoose.models.KaryaMitraSupportRequest || mongoose.mode
 const Message = mongoose.models.KaryaMitraMessage || mongoose.model('KaryaMitraMessage', messageSchema);
 const HelpLog = mongoose.models.KaryaMitraHelpLog || mongoose.model('KaryaMitraHelpLog', helpLogSchema);
 const EmailOtp = mongoose.models.KaryaMitraEmailOtp || mongoose.model('KaryaMitraEmailOtp', emailOtpSchema);
+const Report = mongoose.models.KaryaMitraReport || mongoose.model('KaryaMitraReport', reportSchema);
 
 async function connectDatabase() {
   if (!useMongo) {
@@ -409,7 +438,8 @@ app.get('/api/health', (req, res) => {
   res.status(ready ? 200 : 503).json({
     success: ready,
     database: mongoReady ? 'connected' : isProductionDeployment ? 'unavailable' : 'in-memory',
-    authMode: ready ? 'password' : 'unavailable'
+    authMode: ready ? 'password' : 'unavailable',
+    emailOtpEnabled: Boolean(process.env.EMAIL_USER && process.env.EMAIL_APP_PASSWORD)
   });
 });
 
@@ -451,7 +481,7 @@ app.post('/api/register', async (req, res) => {
   const normalizedEmail = email ? email.trim().toLowerCase() : '';
   const trimmedName = name ? name.trim() : '';
   const trimmedPassword = password ? password.trim() : '';
-  const location = String(req.body.location || 'Hyderabad, Telangana').trim().slice(0, 120) || 'Hyderabad, Telangana';
+  const location = String(req.body.location || '').trim().slice(0, 120);
 
   if (!trimmedName || !normalizedEmail || !trimmedPassword || trimmedPassword.length < 6) {
     return res.status(400).json({ success: false, error: 'Full name, valid email, and a password of at least 6 characters are required.' });
@@ -482,6 +512,7 @@ app.post('/api/register', async (req, res) => {
     language: 'en-US',
     voiceEnabled: false,
     lastLoginAt: new Date(),
+    createdAt: new Date(),
     actions: ['My Requests', 'My Jobs', 'My Posts', 'Settings'],
   };
 
@@ -522,6 +553,9 @@ app.post('/api/login', async (req, res) => {
   const inputHash = hashPassword(trimmedPassword);
   if (user.passwordHash && user.passwordHash !== inputHash) {
     return res.status(401).json({ success: false, error: 'Incorrect password.' });
+  }
+  if (user.suspended) {
+    return res.status(403).json({ success: false, error: 'This account is suspended. Contact KaryaMitra support for help.' });
   }
 
   const lastLoginAt = new Date();
@@ -679,8 +713,28 @@ function publicUser(user) {
     emailVerified: Boolean(user.verified), verified: Boolean(user.verified || user.phoneVerified), phoneVerified: Boolean(user.phoneVerified),
     trustScore: typeof user.trustScore === 'number' ? user.trustScore : null,
     ratingCount: user.ratingCount || 0, language: user.language || 'en-US', voiceEnabled: user.voiceEnabled === true,
-    active, lastLoginAt: user.lastLoginAt || null
+    active, lastLoginAt: user.lastLoginAt || null,
+    experience: user.experience || '', skills: user.skills || '', bio: user.bio || '',
+    verificationStatus: ['none', 'pending', 'verified'].includes(user.verificationStatus) ? user.verificationStatus : 'none',
+    suspended: Boolean(user.suspended),
+    proofCount: Array.isArray(user.verificationProofs) ? user.verificationProofs.length : 0,
+    createdAt: user.createdAt || null
   };
+}
+
+function proofMetadata(proof) {
+  return {
+    id: Number(proof.id),
+    kind: proof.kind || 'other',
+    caption: proof.caption || '',
+    location: proof.location || '',
+    capturedAt: proof.capturedAt || '',
+    captureSource: proof.captureSource === 'live_camera' ? 'live_camera' : 'fallback_camera'
+  };
+}
+
+function publicProof(proof) {
+  return { ...proofMetadata(proof), imageData: proof.imageData || '' };
 }
 
 function matchesCity(location, city) {
@@ -688,16 +742,56 @@ function matchesCity(location, city) {
   return String(location || '').toLowerCase().includes(String(city).trim().toLowerCase());
 }
 
-async function addOwnerPhoneVerification(listings) {
+function countLiveCategories(records, field) {
+  const counts = new Map();
+  records.forEach(record => {
+    const category = String(record[field] || '').trim();
+    if (category) counts.set(category, (counts.get(category) || 0) + 1);
+  });
+  return Array.from(counts, ([name, count]) => ({ name, count }))
+    .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name));
+}
+
+function listLiveLocations(records) {
+  return Array.from(new Set(records.map(record => String(record.location || '').trim()).filter(Boolean)))
+    .sort((left, right) => left.localeCompare(right));
+}
+
+async function addOwnerTrustMetadata(listings) {
   const ownerEmails = Array.from(new Set(listings.map(item => normalizeEmail(item.ownerEmail)).filter(Boolean)));
-  if (!ownerEmails.length) return listings.map(item => ({ ...item, ownerPhoneVerified: false }));
+  const emptyMetadata = {
+    ownerJoinedAt: null,
+    ownerPhoneVerified: false,
+    ownerVerificationStatus: 'none',
+    ownerProofCount: 0,
+    ownerExperience: '',
+    ownerSkills: '',
+    ownerBio: '',
+    ownerProofs: []
+  };
+  if (!ownerEmails.length) return listings.map(item => ({ ...item, ...emptyMetadata }));
   const owners = mongoReady
-    ? await User.find({ email: { $in: ownerEmails } }).select('email phoneVerified').lean()
+    ? await User.find({ email: { $in: ownerEmails } })
+      .select('email phoneVerified createdAt verificationStatus experience skills bio verificationProofs.id verificationProofs.kind verificationProofs.caption verificationProofs.location verificationProofs.capturedAt')
+      .lean()
     : users.filter(user => ownerEmails.includes(normalizeEmail(user.email)));
-  const verificationByEmail = new Map(owners.map(user => [normalizeEmail(user.email), Boolean(user.phoneVerified)]));
+  const metadataByEmail = new Map(owners.map(user => {
+    const proofs = Array.isArray(user.verificationProofs) ? user.verificationProofs : [];
+    return [normalizeEmail(user.email), {
+      ownerJoinedAt: user.createdAt || null,
+      ownerPhoneVerified: Boolean(user.phoneVerified),
+      ownerVerificationStatus: ['none', 'pending', 'verified'].includes(user.verificationStatus) ? user.verificationStatus : 'none',
+      ownerProofCount: proofs.length,
+      ownerExperience: user.experience || '',
+      ownerSkills: user.skills || '',
+      ownerBio: user.bio || '',
+      ownerProofs: proofs.map(proofMetadata)
+    }];
+  }));
   return listings.map(item => ({
     ...item,
-    ownerPhoneVerified: verificationByEmail.get(normalizeEmail(item.ownerEmail)) === true
+    ...emptyMetadata,
+    ...(metadataByEmail.get(normalizeEmail(item.ownerEmail)) || {})
   }));
 }
 
@@ -706,7 +800,25 @@ app.get('/api/user/profile', async (req, res) => {
   if (!isValidEmail(email)) return res.status(400).json({ success: false, error: 'A valid email is required.' });
   const user = mongoReady ? await User.findOne({ email }).lean() : users.find(item => item.email === email);
   if (!user) return res.status(404).json({ success: false, error: 'Profile not found.' });
-  res.json({ success: true, user: publicUser(user) });
+  const recentFeedbacks = mongoReady
+    ? cleanDocuments(await Feedback.find({ targetEmail: email }).sort({ createdAt: -1 }).limit(5).select('authorEmail rating comment createdAt'))
+    : feedbackRecords.filter(item => item.targetEmail === email).slice().sort((left, right) =>
+      new Date(right.createdAt || 0) - new Date(left.createdAt || 0)).slice(0, 5);
+  const authorEmails = Array.from(new Set(recentFeedbacks.map(item => normalizeEmail(item.authorEmail))));
+  const authors = mongoReady
+    ? await User.find({ email: { $in: authorEmails } }).select('email name').lean()
+    : users.filter(item => authorEmails.includes(normalizeEmail(item.email)));
+  const authorNames = new Map(authors.map(author => [normalizeEmail(author.email), author.name || 'Member']));
+  res.json({
+    success: true,
+    user: publicUser(user),
+    recentFeedbacks: recentFeedbacks.map(item => ({
+      authorName: authorNames.get(normalizeEmail(item.authorEmail)) || 'Member',
+      rating: item.rating,
+      comment: item.comment || '',
+      createdAt: item.createdAt || null
+    }))
+  });
 });
 
 app.patch('/api/user/profile', async (req, res) => {
@@ -731,6 +843,17 @@ app.patch('/api/user/profile', async (req, res) => {
     const location = String(req.body.location).trim();
     if (location.length > 200) return res.status(400).json({ success: false, error: 'Location must be 200 characters or fewer.' });
     updates.location = location;
+  }
+  for (const [field, maximum, label] of [
+    ['experience', 1000, 'Experience'],
+    ['skills', 1000, 'Skills'],
+    ['bio', 2000, 'Bio']
+  ]) {
+    if (req.body[field] !== undefined) {
+      const value = String(req.body[field]).trim();
+      if (value.length > maximum) return res.status(400).json({ success: false, error: `${label} must be ${maximum} characters or fewer.` });
+      updates[field] = value;
+    }
   }
   if (req.body.language !== undefined) {
     const language = String(req.body.language).trim();
@@ -759,6 +882,123 @@ app.patch('/api/user/profile', async (req, res) => {
   }
   if (!user) return res.status(404).json({ success: false, error: 'Profile not found.' });
   res.json({ success: true, user: publicUser(user) });
+});
+
+app.get('/api/listings/owner-proofs', async (req, res) => {
+  const email = normalizeEmail(req.query.email);
+  if (!isValidEmail(email)) return res.status(400).json({ success: false, error: 'A valid owner email is required.' });
+  const user = mongoReady ? await User.findOne({ email }).lean() : users.find(item => normalizeEmail(item.email) === email);
+  if (!user) return res.status(404).json({ success: false, error: 'Profile not found.' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    intro: {
+      name: user.name || '',
+      location: user.location || '',
+      bio: user.bio || '',
+      experience: user.experience || '',
+      skills: user.skills || '',
+      joinedAt: user.createdAt || null,
+      phoneVerified: Boolean(user.phoneVerified),
+      verificationStatus: ['none', 'pending', 'verified'].includes(user.verificationStatus) ? user.verificationStatus : 'none',
+      proofs: (user.verificationProofs || []).map(publicProof)
+    }
+  });
+});
+
+app.post('/api/user/proofs', async (req, res) => {
+  if (storageUnavailable(res, 'Shop and work photos')) return;
+  const email = normalizeEmail(req.body.email);
+  const kind = String(req.body.kind || '').trim().toLowerCase();
+  const caption = String(req.body.caption || '').trim();
+  const location = String(req.body.location || '').trim();
+  const capturedAtInput = String(req.body.capturedAt || '');
+  const captureSource = String(req.body.captureSource || 'fallback_camera').trim().toLowerCase();
+  const imageData = String(req.body.imageData || '');
+  const imageMatch = imageData.match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
+  if (!isValidEmail(email) || !['shopfront', 'office', 'tools', 'workplace', 'other'].includes(kind)
+    || !['live_camera', 'fallback_camera'].includes(captureSource)) {
+    return res.status(400).json({ success: false, error: 'A valid email and photo type are required.' });
+  }
+  if (!imageMatch || Buffer.from(imageMatch[2], 'base64').toString('base64') !== imageMatch[2]) {
+    return res.status(400).json({ success: false, error: 'Upload a JPEG, PNG, or WebP photo.' });
+  }
+  const imageBytes = Buffer.from(imageMatch[2], 'base64');
+  if (!imageBytes.length || imageBytes.length > 400 * 1024) {
+    return res.status(413).json({ success: false, error: 'Each photo must be 400 KB or smaller.' });
+  }
+  if (caption.length > 120 || location.length > 200) {
+    return res.status(400).json({ success: false, error: 'Caption must be 120 characters and location 200 characters or fewer.' });
+  }
+  const capturedAt = new Date(capturedAtInput);
+  if (!capturedAtInput || Number.isNaN(capturedAt.getTime())) {
+    return res.status(400).json({ success: false, error: 'A valid capture time is required.' });
+  }
+  const user = mongoReady ? await User.findOne({ email }).lean() : users.find(item => normalizeEmail(item.email) === email);
+  if (!user) return res.status(404).json({ success: false, error: 'Profile not found.' });
+  if (user.suspended) return res.status(403).json({ success: false, error: 'Suspended accounts cannot upload photos.' });
+  const existingProofs = Array.isArray(user.verificationProofs) ? user.verificationProofs : [];
+  if (existingProofs.length >= 4) return res.status(409).json({ success: false, error: 'You can upload up to 4 Shop/Work photos.' });
+  let proofId = Date.now();
+  while (existingProofs.some(proof => Number(proof.id) === proofId)) proofId += 1;
+  const proof = {
+    id: proofId,
+    kind,
+    imageData,
+    caption,
+    location,
+    capturedAt: capturedAt.toISOString(),
+    captureSource
+  };
+  const verificationStatus = captureSource === 'live_camera' || user.verificationStatus === 'verified'
+    ? 'verified'
+    : 'pending';
+  let updatedUser;
+  if (mongoReady) {
+    updatedUser = await User.findOneAndUpdate(
+      { email, suspended: { $ne: true }, 'verificationProofs.3': { $exists: false } },
+      { $push: { verificationProofs: proof }, $set: { verificationStatus } },
+      { new: true, runValidators: true }
+    ).lean();
+    if (!updatedUser) return res.status(409).json({ success: false, error: 'Photo limit reached or the profile changed. Refresh and try again.' });
+  } else {
+    user.verificationProofs = [...existingProofs, proof];
+    user.verificationStatus = verificationStatus;
+    updatedUser = user;
+  }
+  res.status(201).json({ success: true, user: publicUser(updatedUser), proof: publicProof(proof) });
+});
+
+app.delete('/api/user/proofs/:id', async (req, res) => {
+  if (storageUnavailable(res, 'Shop and work photos')) return;
+  const email = normalizeEmail(req.body.email || req.query.email);
+  const proofId = Number(req.params.id);
+  if (!isValidEmail(email) || !Number.isSafeInteger(proofId)) {
+    return res.status(400).json({ success: false, error: 'A valid email and photo ID are required.' });
+  }
+  const user = mongoReady ? await User.findOne({ email }).lean() : users.find(item => normalizeEmail(item.email) === email);
+  if (!user) return res.status(404).json({ success: false, error: 'Profile not found.' });
+  const proofs = Array.isArray(user.verificationProofs) ? user.verificationProofs : [];
+  if (!proofs.some(proof => Number(proof.id) === proofId)) {
+    return res.status(404).json({ success: false, error: 'Shop/Work photo not found.' });
+  }
+  const remainingProofs = proofs.filter(proof => Number(proof.id) !== proofId);
+  const verificationStatus = user.verificationStatus === 'verified'
+    ? (remainingProofs.length ? 'pending' : 'none')
+    : (remainingProofs.length ? user.verificationStatus : 'none');
+  let updatedUser;
+  if (mongoReady) {
+    updatedUser = await User.findOneAndUpdate(
+      { email, 'verificationProofs.id': proofId },
+      { $pull: { verificationProofs: { id: proofId } }, $set: { verificationStatus } },
+      { new: true, runValidators: true }
+    ).lean();
+  } else {
+    user.verificationProofs = remainingProofs;
+    user.verificationStatus = verificationStatus;
+    updatedUser = user;
+  }
+  res.json({ success: true, user: publicUser(updatedUser) });
 });
 
 app.post('/api/user/phone/request-otp', async (req, res) => {
@@ -841,18 +1081,25 @@ app.post('/api/user/phone/verify-otp', async (req, res) => {
 });
 
 app.get('/api/stats', async (req, res) => {
+  if (storageUnavailable(res, 'Live statistics')) return;
   let totalUsers;
   let activeJobs;
   let activeServices;
   let totalPosts;
   let ratings;
+  let liveJobs;
+  let liveServices;
+  let livePosts;
   if (mongoReady) {
-    [totalUsers, activeJobs, activeServices, totalPosts, ratings] = await Promise.all([
+    [totalUsers, activeJobs, activeServices, totalPosts, ratings, liveJobs, liveServices, livePosts] = await Promise.all([
       User.countDocuments(),
       Job.countDocuments({ status: 'active' }),
       Service.countDocuments({ status: { $ne: 'deleted' } }),
       Post.countDocuments(),
-      Feedback.aggregate([{ $group: { _id: null, avgRating: { $avg: '$rating' } } }])
+      Feedback.aggregate([{ $group: { _id: null, avgRating: { $avg: '$rating' } } }]),
+      Job.find({ status: 'active' }).select('category title location').lean(),
+      Service.find({ status: { $ne: 'deleted' } }).select('category location').lean(),
+      Post.find().select('category location').lean()
     ]);
   } else {
     totalUsers = users.length;
@@ -860,11 +1107,28 @@ app.get('/api/stats', async (req, res) => {
     activeServices = services.filter(service => service.status !== 'deleted').length;
     totalPosts = posts.length;
     ratings = feedbackRecords.map(item => item.rating);
+    liveJobs = jobs.filter(job => job.status === 'active');
+    liveServices = services.filter(service => service.status !== 'deleted');
+    livePosts = posts;
   }
   const avgRating = Array.isArray(ratings)
     ? (ratings.length ? ratings.reduce((sum, item) => sum + (typeof item === 'number' ? item : item.avgRating), 0) / ratings.length : null)
     : null;
-  res.json({ success: true, totalUsers, activeJobs, activeServices, totalPosts, avgRating });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    totalUsers,
+    activeJobs,
+    activeServices,
+    totalPosts,
+    avgRating,
+    categories: {
+      jobs: countLiveCategories(liveJobs, 'category'),
+      services: countLiveCategories(liveServices, 'category'),
+      posts: countLiveCategories(livePosts, 'category')
+    },
+    locations: listLiveLocations([...liveJobs, ...liveServices, ...livePosts])
+  });
 });
 
 app.post('/api/bookings', async (req, res) => {
@@ -954,6 +1218,26 @@ app.post('/api/applications', async (req, res) => {
 app.get('/api/applications', async (req, res) => {
   const email = normalizeEmail(req.query.email);
   if (!isValidEmail(email)) return res.status(400).json({ success: false, error: 'A valid email is required.' });
+  if (req.query.jobId !== undefined) {
+    const jobId = Number(req.query.jobId);
+    if (!Number.isSafeInteger(jobId)) return res.status(400).json({ success: false, error: 'A valid job ID is required.' });
+    const job = mongoReady ? await Job.findOne({ id: jobId }).lean() : jobs.find(item => item.id === jobId);
+    if (!job) return res.status(404).json({ success: false, error: 'Job not found.' });
+    if (normalizeEmail(job.ownerEmail) !== email) return res.status(403).json({ success: false, error: 'Only the job owner can view applicants.' });
+    const applicants = mongoReady
+      ? cleanDocuments(await JobApplication.find({ jobId }).sort({ createdAt: -1 }).select('applicantEmail applicantName status createdAt'))
+      : applicationRecords.filter(item => item.jobId === jobId).slice().sort((left, right) =>
+        new Date(right.createdAt || 0) - new Date(left.createdAt || 0));
+    return res.json({
+      success: true,
+      applications: applicants.map(item => ({
+        id: item.id,
+        applicantName: item.applicantName,
+        status: item.status,
+        createdAt: item.createdAt || null
+      }))
+    });
+  }
   const list = mongoReady
     ? cleanDocuments(await JobApplication.find({ applicantEmail: email }).sort({ createdAt: -1 }))
     : applicationRecords.filter(item => item.applicantEmail === email);
@@ -963,10 +1247,25 @@ app.get('/api/applications', async (req, res) => {
 app.post('/api/feedback', async (req, res) => {
   if (storageUnavailable(res, 'Feedback')) return;
   const authorEmail = normalizeEmail(req.body.authorEmail);
-  const targetEmail = normalizeEmail(req.body.targetEmail);
   const type = String(req.body.type || '').trim();
   const recordId = Number(req.body.recordId);
   const score = Number(req.body.rating);
+  let targetEmail = normalizeEmail(req.body.targetEmail);
+  if (req.body.applicationId !== undefined) {
+    const applicationId = Number(req.body.applicationId);
+    if (type !== 'job' || !Number.isSafeInteger(applicationId) || !Number.isSafeInteger(recordId)) {
+      return res.status(400).json({ success: false, error: 'A valid job application is required for this feedback.' });
+    }
+    const application = mongoReady
+      ? await JobApplication.findOne({ id: applicationId }).lean()
+      : applicationRecords.find(item => item.id === applicationId);
+    if (!application) return res.status(404).json({ success: false, error: 'Job application not found.' });
+    if (normalizeEmail(application.employerEmail) !== authorEmail) {
+      return res.status(403).json({ success: false, error: 'Only the employer can review this applicant.' });
+    }
+    if (application.jobId !== recordId) return res.status(400).json({ success: false, error: 'The application does not belong to this job.' });
+    targetEmail = normalizeEmail(application.applicantEmail);
+  }
   if (!isValidEmail(authorEmail) || !isValidEmail(targetEmail) || !Number.isInteger(score) || score < 1 || score > 5) {
     return res.status(400).json({ success: false, error: 'A valid author, target, and rating from 1 to 5 are required.' });
   }
@@ -1168,6 +1467,15 @@ app.post('/api/support/requests/:id/reply', async (req, res) => {
     ? await SupportRequest.findOne({ id: requestId, email })
     : supportRecords.find(item => item.id === requestId && normalizeEmail(item.email) === email);
   if (!ticket) return res.status(404).json({ success: false, error: 'Support request not found.' });
+  const latestAgentReplyAt = (ticket.replies || [])
+    .filter(reply => reply.senderRole === 'agent')
+    .reduce((latest, reply) => Math.max(latest, new Date(reply.createdAt || 0).getTime() || 0), 0);
+  if (ticket.status === 'resolved' || (latestAgentReplyAt && Date.now() - latestAgentReplyAt >= 24 * 60 * 60 * 1000)) {
+    return res.status(400).json({
+      success: false,
+      error: 'This support chat is closed. Please start a fresh Help chat for new issues.'
+    });
+  }
   if (!ticket.ticketNumber) ticket.ticketNumber = formatSupportTicketNumber(ticket.id);
   const reply = {
     id: Date.now(),
@@ -1188,17 +1496,21 @@ app.post('/api/support/requests/:id/reply', async (req, res) => {
   res.status(201).json({ success: true, reply });
 });
 
+function requestHasAdminKey(req) {
+  const expectedKey = process.env.ADMIN_ACCESS_KEY || (!isProductionDeployment ? 'karyamitra-admin-dev' : '');
+  const suppliedKey = String(req.get('x-admin-key') || '');
+  const expectedBuffer = Buffer.from(expectedKey);
+  const suppliedBuffer = Buffer.from(suppliedKey);
+  return Boolean(expectedBuffer.length && expectedBuffer.length === suppliedBuffer.length
+    && crypto.timingSafeEqual(expectedBuffer, suppliedBuffer));
+}
+
 function adminAuthorized(req, res) {
   if (isProductionDeployment && !process.env.ADMIN_ACCESS_KEY) {
     res.status(503).json({ success: false, error: 'Admin support access is not configured.' });
     return false;
   }
-  const expectedKey = process.env.ADMIN_ACCESS_KEY || (!isProductionDeployment ? 'karyamitra-admin-dev' : '');
-  const suppliedKey = String(req.get('x-admin-key') || '');
-  const expectedBuffer = Buffer.from(expectedKey);
-  const suppliedBuffer = Buffer.from(suppliedKey);
-  if (!expectedBuffer.length || expectedBuffer.length !== suppliedBuffer.length
-    || !crypto.timingSafeEqual(expectedBuffer, suppliedBuffer)) {
+  if (!requestHasAdminKey(req)) {
     res.status(401).json({ success: false, error: 'A valid admin key is required.' });
     return false;
   }
@@ -1220,7 +1532,7 @@ app.get('/api/admin/overview', async (req, res) => {
   let supportRequests;
   if (mongoReady) {
     [adminUsers, allJobs, allServices, allPosts, recentHelpLogs, supportRequests] = await Promise.all([
-      User.find({}).select('name email phone phoneVerified location verified lastLoginAt').lean(),
+      User.find({}).select('name email phone phoneVerified location verified lastLoginAt createdAt experience skills bio verificationStatus suspended verificationProofs.id verificationProofs.kind verificationProofs.caption verificationProofs.location verificationProofs.capturedAt').lean(),
       Job.find({}).sort({ createdAt: -1 }).lean(),
       Service.find({}).sort({ createdAt: -1 }).lean(),
       Post.find({}).sort({ createdAt: -1 }).lean(),
@@ -1231,7 +1543,10 @@ app.get('/api/admin/overview', async (req, res) => {
     adminUsers = users.map(user => ({
       name: user.name, email: user.email, phone: user.phone || '', phoneVerified: Boolean(user.phoneVerified),
       emailVerified: Boolean(user.verified), location: user.location || '',
-      verified: Boolean(user.verified || user.phoneVerified), lastLoginAt: user.lastLoginAt || null
+      verified: Boolean(user.verified || user.phoneVerified), lastLoginAt: user.lastLoginAt || null,
+      createdAt: user.createdAt || null, experience: user.experience || '', skills: user.skills || '',
+      bio: user.bio || '', verificationStatus: user.verificationStatus || 'none',
+      suspended: Boolean(user.suspended), verificationProofs: user.verificationProofs || []
     }));
     allJobs = jobs.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     allServices = services.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
@@ -1239,6 +1554,13 @@ app.get('/api/admin/overview', async (req, res) => {
     recentHelpLogs = helpLogRecords.slice(0, 100);
     supportRequests = supportRecords.slice().sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   }
+  adminUsers = adminUsers.map(user => ({
+    ...user,
+    verificationProofs: (user.verificationProofs || []).map(proofMetadata),
+    proofCount: Array.isArray(user.verificationProofs) ? user.verificationProofs.length : 0,
+    verificationStatus: ['none', 'pending', 'verified'].includes(user.verificationStatus) ? user.verificationStatus : 'none',
+    suspended: Boolean(user.suspended)
+  }));
   supportRequests = supportRequests.map(ticket => ({
     ...ticket,
     ticketNumber: ticket.ticketNumber || formatSupportTicketNumber(ticket.id)
@@ -1264,6 +1586,71 @@ app.get('/api/admin/overview', async (req, res) => {
     helpLogs: recentHelpLogs,
     supportRequests
   });
+});
+
+app.get('/api/admin/reports', async (req, res) => {
+  if (storageUnavailable(res, 'Reports')) return;
+  const reports = mongoReady
+    ? cleanDocuments(await Report.find({}).sort({ createdAt: -1 }).lean())
+    : reportRecords.slice().sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, reports });
+});
+
+app.patch('/api/admin/reports/:id', async (req, res) => {
+  if (storageUnavailable(res, 'Report updates')) return;
+  const reportId = Number(req.params.id);
+  const status = String(req.body.status || '').trim().toLowerCase();
+  if (!Number.isSafeInteger(reportId) || !['open', 'resolved'].includes(status)) {
+    return res.status(400).json({ success: false, error: 'Provide a valid report ID and open or resolved status.' });
+  }
+  const report = mongoReady
+    ? await Report.findOneAndUpdate({ id: reportId }, { $set: { status } }, { new: true, runValidators: true }).lean()
+    : (() => {
+      const current = reportRecords.find(item => item.id === reportId);
+      if (current) current.status = status;
+      return current || null;
+    })();
+  if (!report) return res.status(404).json({ success: false, error: 'Report not found.' });
+  res.json({ success: true, report: mongoReady ? cleanDocuments([report])[0] : report });
+});
+
+app.patch('/api/admin/users/:email/verify-proofs', async (req, res) => {
+  if (storageUnavailable(res, 'Shop/Work photo approvals')) return;
+  const email = normalizeEmail(req.params.email);
+  const action = String(req.body.action || '').trim().toLowerCase();
+  if (!isValidEmail(email) || !['approve', 'reject'].includes(action)) {
+    return res.status(400).json({ success: false, error: 'Provide a valid user email and approve or reject action.' });
+  }
+  const existingUser = mongoReady
+    ? await User.findOne({ email }).select('email verificationProofs').lean()
+    : users.find(user => normalizeEmail(user.email) === email);
+  if (!existingUser) return res.status(404).json({ success: false, error: 'User not found.' });
+  if (action === 'approve' && !(existingUser.verificationProofs || []).length) {
+    return res.status(409).json({ success: false, error: 'The user must upload a Shop/Work photo before approval.' });
+  }
+  const verificationStatus = action === 'approve' ? 'verified' : 'none';
+  const user = mongoReady
+    ? await User.findOneAndUpdate({ email }, { $set: { verificationStatus } }, { new: true }).lean()
+    : (existingUser.verificationStatus = verificationStatus, existingUser);
+  res.json({ success: true, user: publicUser(user) });
+});
+
+app.patch('/api/admin/users/:email/suspend', async (req, res) => {
+  if (storageUnavailable(res, 'Account suspension updates')) return;
+  const email = normalizeEmail(req.params.email);
+  if (!isValidEmail(email) || typeof req.body.suspended !== 'boolean') {
+    return res.status(400).json({ success: false, error: 'Provide a valid user email and a boolean suspended value.' });
+  }
+  const user = mongoReady
+    ? await User.findOneAndUpdate({ email }, { $set: { suspended: req.body.suspended } }, { new: true }).lean()
+    : (() => {
+      const account = users.find(item => normalizeEmail(item.email) === email);
+      if (account) account.suspended = req.body.suspended;
+      return account || null;
+    })();
+  if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+  res.json({ success: true, user: publicUser(user) });
 });
 
 app.patch('/api/admin/users/:email/verify-phone', async (req, res) => {
@@ -1470,6 +1857,23 @@ app.post('/api/messages', async (req, res) => {
   res.status(201).json({ success: true, message: mongoReady ? cleanDocuments([savedMessage])[0] : savedMessage });
 });
 
+app.delete('/api/messages/:id', async (req, res) => {
+  if (storageUnavailable(res, 'Direct messages')) return;
+  const messageId = Number(req.params.id);
+  const senderEmail = normalizeEmail(req.body.senderEmail || req.query.senderEmail);
+  if (!Number.isSafeInteger(messageId) || !isValidEmail(senderEmail)) {
+    return res.status(400).json({ success: false, error: 'A valid message ID and sender email are required.' });
+  }
+  const deletedMessage = mongoReady
+    ? await Message.findOneAndDelete({ id: messageId, senderEmail }).lean()
+    : (() => {
+      const index = messageRecords.findIndex(item => item.id === messageId && item.senderEmail === senderEmail);
+      return index < 0 ? null : messageRecords.splice(index, 1)[0];
+    })();
+  if (!deletedMessage) return res.status(404).json({ success: false, error: 'Message not found or you are not its sender.' });
+  res.json({ success: true, message: 'Message deleted.' });
+});
+
 app.get('/api/messages/thread', async (req, res) => {
   if (storageUnavailable(res, 'Direct messages')) return;
   const viewerEmail = normalizeEmail(req.query.viewerEmail);
@@ -1540,24 +1944,28 @@ app.get('/api/messages/threads', async (req, res) => {
 
 // Jobs Endpoints (Only returns active jobs)
 app.get(['/api/jobs', '/api/work'], async (req, res) => {
+  if (storageUnavailable(res, 'Live jobs')) return;
   const q = req.query.q ? req.query.q.trim().toLowerCase() : '';
   const city = req.query.city ? req.query.city.trim() : '';
   let list = mongoReady 
     ? cleanDocuments(await Job.find({ status: { $ne: 'fulfilled', $nin: ['deleted', 'fulfilled'] } }).sort({ createdAt: -1 })) 
     : jobs.filter(j => j.status !== 'fulfilled' && j.status !== 'deleted');
   list = list.filter(job => matchesCity(job.location, city));
+  const categories = countLiveCategories(list, 'category');
   
   if (q) {
     list = list.filter(j => 
       (j.title && j.title.toLowerCase().includes(q)) || 
+      (j.category && j.category.toLowerCase().includes(q)) ||
       (j.location && j.location.toLowerCase().includes(q)) ||
       (j.description && j.description.toLowerCase().includes(q)) ||
       (j.salary && j.salary.toLowerCase().includes(q))
     );
   }
 
-  const jobsWithOwnerVerification = await addOwnerPhoneVerification(list);
-  res.json({ success: true, jobs: jobsWithOwnerVerification, total: jobsWithOwnerVerification.length });
+  const jobsWithOwnerVerification = await addOwnerTrustMetadata(list);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, jobs: jobsWithOwnerVerification, total: jobsWithOwnerVerification.length, categories });
 });
 
 // Mark Job as Fulfilled (Helper Found) -> Removes from public board and keeps in user history
@@ -1585,27 +1993,46 @@ app.post('/api/jobs/:id/fulfill', async (req, res) => {
   res.json({ success: true, message: 'Job marked as fulfilled! Helper found and moved to history.' });
 });
 
+async function deleteOwnedListing(req, res, { id, Model, records, type }) {
+  if (storageUnavailable(res, `${type} deletion`)) return;
+  if (!Number.isSafeInteger(id)) return res.status(400).json({ success: false, error: 'Invalid listing ID.' });
+  const ownerEmail = normalizeEmail(req.body.ownerEmail || req.query.ownerEmail);
+  const isAdmin = requestHasAdminKey(req);
+  if (mongoReady) {
+    const listing = await Model.findOne({ id }).select('ownerEmail').lean();
+    if (!listing) return res.status(404).json({ success: false, error: `${type} not found.` });
+    if (!isAdmin && (!isValidEmail(ownerEmail) || normalizeEmail(listing.ownerEmail) !== ownerEmail)) {
+      return res.status(403).json({ success: false, error: 'Only the listing owner or an administrator can delete this listing.' });
+    }
+    const deleted = await Model.deleteOne({ id, ...(isAdmin ? {} : { ownerEmail }) });
+    if (!deleted.deletedCount) return res.status(404).json({ success: false, error: `${type} not found.` });
+  } else {
+    const index = records.findIndex(item => item.id === id);
+    if (index < 0) return res.status(404).json({ success: false, error: `${type} not found.` });
+    if (!isAdmin && (!isValidEmail(ownerEmail) || normalizeEmail(records[index].ownerEmail) !== ownerEmail)) {
+      return res.status(403).json({ success: false, error: 'Only the listing owner or an administrator can delete this listing.' });
+    }
+    records.splice(index, 1);
+  }
+  return res.json({ success: true, message: `${type} deleted successfully.` });
+}
+
 // Delete Job
 app.delete('/api/jobs/:id', async (req, res) => {
-  const jobId = parseInt(req.params.id, 10);
-
-  if (mongoReady) {
-    await Job.deleteOne({ id: jobId });
-  } else {
-    jobs = jobs.filter(j => j.id !== jobId);
-  }
-
-  res.json({ success: true, message: 'Job listing removed successfully.' });
+  const jobId = Number(req.params.id);
+  return deleteOwnedListing(req, res, { id: jobId, Model: Job, records: jobs, type: 'Job' });
 });
 
 // Services Endpoints (Returns active services)
 app.get('/api/services', async (req, res) => {
+  if (storageUnavailable(res, 'Live services')) return;
   const q = req.query.q ? req.query.q.trim().toLowerCase() : '';
   const city = req.query.city ? req.query.city.trim() : '';
   let list = mongoReady 
     ? cleanDocuments(await Service.find({ status: { $ne: 'deleted' } }).sort({ createdAt: -1 })) 
     : services.filter(s => s.status !== 'deleted');
   list = list.filter(service => matchesCity(service.location, city));
+  const categories = countLiveCategories(list, 'category');
 
   if (q) {
     list = list.filter(s => 
@@ -1616,29 +2043,25 @@ app.get('/api/services', async (req, res) => {
     );
   }
 
-  const servicesWithOwnerVerification = await addOwnerPhoneVerification(list);
-  res.json({ success: true, services: servicesWithOwnerVerification, total: servicesWithOwnerVerification.length });
+  const servicesWithOwnerVerification = await addOwnerTrustMetadata(list);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, services: servicesWithOwnerVerification, total: servicesWithOwnerVerification.length, categories });
 });
 
 // Delete Service Profile (Owner deletes their work profile)
 app.delete('/api/services/:id', async (req, res) => {
-  const serviceId = parseInt(req.params.id, 10);
-
-  if (mongoReady) {
-    await Service.deleteOne({ id: serviceId });
-  } else {
-    services = services.filter(s => s.id !== serviceId);
-  }
-
-  res.json({ success: true, message: 'Service work profile deleted successfully!' });
+  const serviceId = Number(req.params.id);
+  return deleteOwnedListing(req, res, { id: serviceId, Model: Service, records: services, type: 'Service' });
 });
 
 // Community Posts Endpoints
 app.get(['/api/posts', '/api/community'], async (req, res) => {
+  if (storageUnavailable(res, 'Live community posts')) return;
   const q = req.query.q ? req.query.q.trim().toLowerCase() : '';
   const city = req.query.city ? req.query.city.trim() : '';
   let list = mongoReady ? cleanDocuments(await Post.find().sort({ createdAt: -1 })) : posts;
   list = list.filter(post => matchesCity(post.location, city));
+  const categories = countLiveCategories(list, 'category');
 
   if (q) {
     list = list.filter(p => 
@@ -1649,8 +2072,9 @@ app.get(['/api/posts', '/api/community'], async (req, res) => {
     );
   }
 
-  const postsWithOwnerVerification = await addOwnerPhoneVerification(list);
-  res.json({ success: true, posts: postsWithOwnerVerification, total: postsWithOwnerVerification.length });
+  const postsWithOwnerVerification = await addOwnerTrustMetadata(list);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, posts: postsWithOwnerVerification, total: postsWithOwnerVerification.length, categories });
 });
 
 app.post('/api/posts/:id/helpful', async (req, res) => {
@@ -1711,11 +2135,66 @@ app.post('/api/posts/:id/reply', async (req, res) => {
 
 // Delete Community Post
 app.delete('/api/posts/:id', async (req, res) => {
-  const postId = parseInt(req.params.id, 10);
-  if (mongoReady) await Post.deleteOne({ id: postId });
-  else posts = posts.filter(p => p.id !== postId);
+  const postId = Number(req.params.id);
+  return deleteOwnedListing(req, res, { id: postId, Model: Post, records: posts, type: 'Community post' });
+});
 
-  res.json({ success: true, message: 'Community post removed.' });
+app.post('/api/reports', async (req, res) => {
+  if (storageUnavailable(res, 'Reports')) return;
+  const targetType = String(req.body.targetType || '').trim().toLowerCase();
+  const targetId = String(req.body.targetId || '').trim();
+  const targetEmail = normalizeEmail(req.body.targetEmail);
+  const reporterEmail = normalizeEmail(req.body.reporterEmail);
+  const reason = String(req.body.reason || '').trim();
+  const details = String(req.body.details || '').trim();
+  if (!['job', 'service', 'community', 'message'].includes(targetType)
+    || !targetId || targetId.length > 100
+    || !isValidEmail(targetEmail) || !isValidEmail(reporterEmail)
+    || reason.length < 2 || reason.length > 120 || details.length > 2000) {
+    return res.status(400).json({ success: false, error: 'Provide a valid report target, reason, and optional details up to 2,000 characters.' });
+  }
+  const reporter = mongoReady
+    ? await User.findOne({ email: reporterEmail }).select('email suspended').lean()
+    : users.find(item => normalizeEmail(item.email) === reporterEmail);
+  if (!reporter) return res.status(404).json({ success: false, error: 'Reporter account not found.' });
+  if (reporter.suspended) return res.status(403).json({ success: false, error: 'Suspended accounts cannot submit reports.' });
+  if (targetEmail === reporterEmail) return res.status(400).json({ success: false, error: 'You cannot report your own account.' });
+
+  const targetIdNumber = Number(targetId);
+  let validTarget = false;
+  if (targetType === 'message') {
+    if (!Number.isSafeInteger(targetIdNumber)) return res.status(400).json({ success: false, error: 'A valid message ID is required.' });
+    const message = mongoReady
+      ? await Message.findOne({ id: targetIdNumber }).select('senderEmail ownerEmail participantEmail').lean()
+      : messageRecords.find(item => Number(item.id) === targetIdNumber);
+    validTarget = Boolean(message
+      && normalizeEmail(message.senderEmail) === targetEmail
+      && [normalizeEmail(message.ownerEmail), normalizeEmail(message.participantEmail)].includes(reporterEmail));
+  } else {
+    if (!Number.isSafeInteger(targetIdNumber)) return res.status(400).json({ success: false, error: 'A valid listing ID is required.' });
+    const Model = targetType === 'job' ? Job : targetType === 'service' ? Service : Post;
+    const records = targetType === 'job' ? jobs : targetType === 'service' ? services : posts;
+    const listing = mongoReady
+      ? await Model.findOne({ id: targetIdNumber }).select('ownerEmail').lean()
+      : records.find(item => item.id === targetIdNumber);
+    validTarget = Boolean(listing && normalizeEmail(listing.ownerEmail) === targetEmail);
+  }
+  if (!validTarget) return res.status(404).json({ success: false, error: 'Report target not found or does not match that owner.' });
+
+  const report = {
+    id: Date.now(),
+    targetType,
+    targetId,
+    targetEmail,
+    reporterEmail,
+    reason,
+    details,
+    status: 'open',
+    createdAt: new Date()
+  };
+  if (mongoReady) await Report.create(report);
+  else reportRecords.unshift(report);
+  res.status(201).json({ success: true, report });
 });
 
 // User History Endpoint (All jobs active + fulfilled, services, and posts)
@@ -1838,6 +2317,7 @@ app.post('/api/post', async (req, res) => {
   if (postDesc.length > 5000) return res.status(400).json({ success: false, error: 'Description must be 5,000 characters or fewer.' });
   const owner = mongoReady ? await User.findOne({ email: contactEmail }).lean() : users.find(item => item.email === contactEmail);
   if (!owner) return res.status(404).json({ success: false, error: 'Create an account before publishing a listing.' });
+  if (owner.suspended) return res.status(403).json({ success: false, error: 'Suspended accounts cannot post listings.' });
 
   const newId = Date.now();
 
@@ -1845,6 +2325,7 @@ app.post('/api/post', async (req, res) => {
     const newJob = {
       id: newId,
       title: postTitle,
+      category: String(category || '').trim().slice(0, 100),
       salary: String(salary || '').trim(),
       timing: String(timing || '').trim(),
       location: postLocation,

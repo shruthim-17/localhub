@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#4f46e5" />
+  <meta name="theme-color" content="#062a68" />
   <link rel="manifest" href="manifest.json" />
   <title>KaryaMitra — Community</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -40,10 +40,25 @@
     <!-- Search Box -->
     <div class="search-box">
       <span>🔍</span>
-      <input type="text" id="communitySearchInput" placeholder="Search notices, blood donor alerts, events, help requests..." />
+      <input type="text" id="communitySearchInput" placeholder="Search live community posts..." />
       <button class="voice-btn" type="button" title="Voice Search" aria-label="Voice Search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M9 21.5h6" /></svg>
       </button>
+    </div>
+    <div class="catalog-trigger-row">
+      <span>Browse community categories</span>
+      <button class="catalog-trigger-btn" id="openCatalogBtn" type="button">
+        <svg class="catalog-grid-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M6.5 6.5h.01M17.5 17.5h.01" /></svg>
+        Catalog
+      </button>
+    </div>
+    <div class="catalog-filter-pill hidden" id="catalogFilterPill" aria-live="polite">
+      <span>Filtered by <strong id="catalogFilterName"></strong></span>
+      <button type="button" class="link-button" id="clearCatalogFilterBtn">Clear ×</button>
+    </div>
+    <div class="category-info-banner hidden" id="communityCategoryInfoBanner" aria-live="polite">
+      <div><h3 id="communityCategoryInfoTitle"></h3><p id="communityCategoryInfoText"></p></div>
+      <button type="button" class="primary-btn" id="postCommunityCategoryBtn">+ Post in this category</button>
     </div>
 
     <!-- Search Feedback Banner -->
@@ -52,18 +67,6 @@
       <button class="link-button" id="clearCommunitySearchBtn" type="button" style="padding: 0.2rem 0.6rem; font-size: 0.8rem;">Clear ✕</button>
     </div>
 
-    <section class="quick-filter-section" aria-label="Filter community categories">
-      <div class="quick-filter-row" id="communityCategoryFilters">
-        <button class="quick-filter-chip" type="button" data-filter-value="Emergency Help" aria-pressed="false"><span data-category-icon="Emergency"></span>Emergency Help</button>
-        <button class="quick-filter-chip" type="button" data-filter-value="Blood Donor" aria-pressed="false"><span data-category-icon="Blood Donor"></span>Blood Donor</button>
-        <button class="quick-filter-chip" type="button" data-filter-value="Lost" aria-pressed="false"><span data-category-icon="Lost & Found"></span>Lost &amp; Found</button>
-        <button class="quick-filter-chip" type="button" data-filter-value="Notice" aria-pressed="false"><span data-category-icon="Community Notice"></span>Notice</button>
-        <button class="quick-filter-chip" type="button" data-filter-value="Event" aria-pressed="false"><span data-category-icon="Event"></span>Event</button>
-        <button class="quick-filter-chip" type="button" data-filter-value="Safety Alert" aria-pressed="false"><span data-category-icon="Safety"></span>Safety Alert</button>
-      </div>
-      <button class="link-button chip-toggle-btn" id="toggleCommunityFiltersBtn" type="button" hidden>View All →</button>
-    </section>
-
     <!-- Neighborhood Buzz Feed (Dynamic) -->
     <section class="section-block">
       <div class="section-header">
@@ -71,7 +74,7 @@
           <p class="eyebrow">NEIGHBORHOOD BUZZ</p>
           <h2>Recent community updates</h2>
         </div>
-        <span class="badge-count" id="communityCountBadge">Live Feed</span>
+        <span class="badge-count" id="communityCountBadge">Loading…</span>
       </div>
 
       <div class="post-list" id="communityFeedList">
@@ -91,7 +94,21 @@
     </nav>
   </div>
 
-  
+  <div class="catalog-modal-overlay" id="catalogModal" aria-hidden="true">
+    <section class="catalog-modal-card" role="dialog" aria-modal="true" aria-labelledby="catalogModalTitle">
+      <header class="catalog-modal-header">
+        <div><p class="eyebrow">DISCOVER LOCAL</p><h2 id="catalogModalTitle">KaryaMitra Catalog</h2></div>
+        <button class="icon-btn" type="button" id="closeCatalogModalBtn" aria-label="Close Catalog">×</button>
+      </header>
+      <div class="catalog-modal-tabs" role="tablist" aria-label="Catalog categories">
+        <button type="button" role="tab" data-catalog-tab="services" aria-selected="false">Services</button>
+        <button type="button" role="tab" data-catalog-tab="jobs" aria-selected="false">Work</button>
+        <button type="button" role="tab" data-catalog-tab="posts" aria-selected="true">Community</button>
+      </div>
+      <div class="catalog-modal-cards" id="catalogCardsGrid"></div>
+    </section>
+  </div>
+
   <!-- Interactive Multi-Step Create Post Modal -->
   <div class="post-modal-overlay" id="createPostModal">
     <div class="post-modal-card">
@@ -106,7 +123,7 @@
 
         <div class="post-type-grid">
           <div class="post-type-card" id="selectJobTypeBtn">
-            <div class="post-type-icon" style="color: #059669; background: #ecfdf5;">💼</div>
+            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;">💼</div>
             <div class="post-type-info">
               <h3>Post a Job / Need Worker</h3>
               <p>Hire helpers, technicians, delivery riders, or shift workers</p>
@@ -115,7 +132,7 @@
           </div>
 
           <div class="post-type-card" id="selectServiceTypeBtn">
-            <div class="post-type-icon" style="color: #4f46e5; background: #eef2ff;">🛠️</div>
+            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;">🛠️</div>
             <div class="post-type-info">
               <h3>Offer a Local Service</h3>
               <p>List your skills, hourly or visit rates as a verified provider</p>
@@ -124,7 +141,7 @@
           </div>
 
           <div class="post-type-card" id="selectCommunityTypeBtn">
-            <div class="post-type-icon" style="color: #d97706; background: #fffbeb;">🤝</div>
+            <div class="post-type-icon" style="color: #ff6b00; background: #fff7ed;">🤝</div>
             <div class="post-type-info">
               <h3>Community Help or Notice</h3>
               <p>Ask for emergency blood/help, share neighborhood notices or events</p>
@@ -143,34 +160,39 @@
 
         <div class="form-group">
           <label>Job Title / Name of Work *</label>
-          <input type="text" id="jobTitleInput" placeholder="e.g. Restaurant Assistant, Delivery Rider, Carpenter" required />
+          <input type="text" id="jobTitleInput" placeholder="Enter job title" required />
+        </div>
+        <div class="form-group">
+          <label for="jobCategoryInput">Category</label>
+          <input type="text" id="jobCategoryInput" list="jobCategoryOptions" maxlength="100" placeholder="Choose an active category or add one" />
+          <datalist id="jobCategoryOptions"></datalist>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Salary / Pay *</label>
-            <input type="text" id="jobSalaryInput" placeholder="e.g. ₹850/day or ₹15,000/month" required />
+            <input type="text" id="jobSalaryInput" placeholder="Enter salary or pay range" required />
           </div>
           <div class="form-group">
             <label>Date & Timing *</label>
-            <input type="text" id="jobTimingInput" placeholder="e.g. Immediate, 10 AM - 6 PM" required />
+            <input type="text" id="jobTimingInput" placeholder="Enter shift timing" required />
           </div>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
-            <input type="text" id="jobPosterNameInput" placeholder="e.g. Ramesh Kumar" required />
+            <input type="text" id="jobPosterNameInput" placeholder="Enter your name" required />
           </div>
           <div class="form-group">
             <label>Contact Phone Number *</label>
-            <input type="tel" id="jobPhoneInput" placeholder="e.g. +91 98765 43210" required />
+            <input type="tel" id="jobPhoneInput" placeholder="Enter contact number" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Work Location / Locality *</label>
-          <input type="text" id="jobLocationInput" placeholder="e.g. Banjara Hills, Hyderabad" required />
+          <input type="text" id="jobLocationInput" placeholder="Enter locality, city, and state" required />
         </div>
 
         <div class="form-group">
@@ -194,45 +216,34 @@
         <div class="form-row">
           <div class="form-group">
             <label>Service Category *</label>
-            <select id="serviceCategorySelect" required>
-              <option value="Plumbing">Plumbing</option>
-              <option value="Cleaning">Cleaning</option>
-              <option value="Electrical">Electrical</option>
-              <option value="Carpentry">Carpentry</option>
-              <option value="Home Repairs">Home Repairs</option>
-              <option value="Painting">Painting</option>
-              <option value="Appliance Repair">Appliance Repair</option>
-              <option value="Pest Control">Pest Control</option>
-              <option value="Packers & Movers">Packers &amp; Movers</option>
-              <option value="Gardening">Gardening</option>
-              <option value="Other">Other Local Service</option>
-            </select>
+            <input id="serviceCategorySelect" list="serviceCategoryOptions" maxlength="100" placeholder="Enter a category from active listings or add one" required />
+            <datalist id="serviceCategoryOptions"></datalist>
           </div>
           <div class="form-group">
             <label>Pricing / Rate *</label>
-            <input type="text" id="servicePriceInput" placeholder="e.g. ₹299 Visit Fee, ₹500/hr" required />
+            <input type="text" id="servicePriceInput" placeholder="Enter service rate" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Service Title / Specialty *</label>
-          <input type="text" id="serviceTitleInput" placeholder="e.g. Master Pipe Fitting & Leak Repair Specialist" required />
+          <input type="text" id="serviceTitleInput" placeholder="Enter service title" required />
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Provider / Business Name *</label>
-            <input type="text" id="serviceProviderNameInput" placeholder="e.g. Ramesh Plumbing Solutions" required />
+            <input type="text" id="serviceProviderNameInput" placeholder="Enter provider name" required />
           </div>
           <div class="form-group">
             <label>Contact Phone Number *</label>
-            <input type="tel" id="servicePhoneInput" placeholder="e.g. +91 98765 43210" required />
+            <input type="tel" id="servicePhoneInput" placeholder="Enter contact number" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Service Location / Area Covered *</label>
-          <input type="text" id="serviceLocationInput" placeholder="e.g. Hyderabad & Nearby (10 km radius)" required />
+          <input type="text" id="serviceLocationInput" placeholder="Enter service coverage area" required />
         </div>
 
         <div class="form-group">
@@ -255,35 +266,29 @@
 
         <div class="form-group">
           <label>Post Type / Category *</label>
-          <select id="communityCategorySelect" required>
-            <option value="Emergency Help">Emergency Help (Blood / Medical)</option>
-            <option value="Help Needed">🙋 Help Needed</option>
-            <option value="Notice">📢 Neighborhood Notice</option>
-            <option value="Event">🎉 Community Event / Gathering</option>
-            <option value="Neighborhood Alert">⚠️ Neighborhood Alert / Safety</option>
-            <option value="Lost & Found">🐾 Lost & Found</option>
-          </select>
+          <input id="communityCategorySelect" list="communityCategoryOptions" maxlength="100" placeholder="Enter a category from active posts or add one" required />
+          <datalist id="communityCategoryOptions"></datalist>
         </div>
 
         <div class="form-group">
           <label>Post Title *</label>
-          <input type="text" id="communityTitleInput" placeholder="e.g. Urgent B+ Blood Donor Needed at Apollo Hospital" required />
+          <input type="text" id="communityTitleInput" placeholder="Enter notice title" required />
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
-            <input type="text" id="communityNameInput" placeholder="e.g. Priya Sharma" required />
+            <input type="text" id="communityNameInput" placeholder="Enter your name" required />
           </div>
           <div class="form-group">
             <label>Contact Phone Number *</label>
-            <input type="tel" id="communityPhoneInput" placeholder="e.g. +91 98765 43210" required />
+            <input type="tel" id="communityPhoneInput" placeholder="Enter contact number" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Locality / Neighborhood *</label>
-          <input type="text" id="communityLocationInput" placeholder="e.g. Jubilee Hills, Hyderabad" required />
+          <input type="text" id="communityLocationInput" placeholder="Enter locality, city, and state" required />
         </div>
 
         <div class="form-group">

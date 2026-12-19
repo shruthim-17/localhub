@@ -53,6 +53,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const health = await request('GET', '/.netlify/functions/api/health', null, '/api/health');
   assert.equal(health.statusCode, 200);
   assert.equal(JSON.parse(health.body).database, 'in-memory');
+  assert.equal(JSON.parse(health.body).emailOtpEnabled, Boolean(process.env.EMAIL_USER && process.env.EMAIL_APP_PASSWORD));
 
   const getChallenge = async () => JSON.parse((await request('GET', '/.netlify/functions/api/login-challenge', null, '/api/login-challenge')).body);
   const initialStats = JSON.parse((await request('GET', '/.netlify/functions/api/stats', null, '/api/stats')).body);
@@ -63,6 +64,10 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     totalPosts: initialStats.totalPosts,
     avgRating: initialStats.avgRating
   }, { totalUsers: 0, activeJobs: 0, activeServices: 0, totalPosts: 0, avgRating: null });
+  assert.deepEqual(initialStats.categories.jobs, []);
+  assert.deepEqual(initialStats.categories.services, []);
+  assert.deepEqual(initialStats.categories.posts, []);
+  assert.deepEqual(initialStats.locations, []);
 
   const firstChallenge = await getChallenge();
   const refreshedChallenge = await getChallenge();
@@ -102,7 +107,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   }, '/api/register');
   assert.equal(applicantRegistration.statusCode, 200, applicantRegistration.body);
   assert.equal(JSON.parse(applicantRegistration.body).user.verified, false);
-  assert.equal(JSON.parse(applicantRegistration.body).user.location, 'Hyderabad, Telangana');
+  assert.equal(JSON.parse(applicantRegistration.body).user.location, '');
 
   const loginChallenge = await getChallenge();
   const login = await request('POST', '/.netlify/functions/api/login', {
@@ -186,6 +191,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const job = await request('POST', '/.netlify/functions/api/post', {
     type: 'job',
     title: jobTitle,
+    category: 'Live Category Filter',
     contactName: account.name,
     email: account.email.toUpperCase(),
     phone: '+1 (555) 010-0200',
@@ -195,6 +201,16 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const jobRecord = JSON.parse(job.body).job;
   assert.equal(jobRecord.ownerEmail, account.email);
   assert.equal(jobRecord.ownerPhone, '+15550100200');
+  const categorySearch = await request(
+    'GET',
+    '/.netlify/functions/api/jobs?q=Live%20Category%20Filter',
+    null,
+    '/api/jobs?q=Live%20Category%20Filter'
+  );
+  assert.equal(categorySearch.statusCode, 200, categorySearch.body);
+  assert.equal(categorySearch.headers['cache-control'], 'no-store');
+  assert.equal(JSON.parse(categorySearch.body).jobs[0].id, jobRecord.id);
+  assert.ok(JSON.parse(categorySearch.body).categories.some(item => item.name === 'Live Category Filter'));
 
   const application = await request('POST', '/.netlify/functions/api/applications', {
     jobId: jobRecord.id,
@@ -206,6 +222,23 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     email: applicantAccount.email
   }, '/api/applications');
   assert.equal(duplicateApplication.statusCode, 409);
+  const jobApplicants = await request(
+    'GET',
+    '/.netlify/functions/api/applications?jobId=' + jobRecord.id + '&email=' + encodeURIComponent(account.email),
+    null,
+    '/api/applications?jobId=' + jobRecord.id + '&email=' + encodeURIComponent(account.email)
+  );
+  assert.equal(jobApplicants.statusCode, 200, jobApplicants.body);
+  const listedApplicant = JSON.parse(jobApplicants.body).applications[0];
+  assert.equal(listedApplicant.applicantName, applicantAccount.name);
+  assert.ok(listedApplicant.id);
+  const privateJobApplicants = await request(
+    'GET',
+    '/.netlify/functions/api/applications?jobId=' + jobRecord.id + '&email=' + encodeURIComponent(applicantAccount.email),
+    null,
+    '/api/applications?jobId=' + jobRecord.id + '&email=' + encodeURIComponent(applicantAccount.email)
+  );
+  assert.equal(privateJobApplicants.statusCode, 403);
 
   const serviceTitle = 'Preview Service ' + Date.now();
   const service = await request('POST', '/.netlify/functions/api/post', {
@@ -297,6 +330,27 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   }, '/api/feedback');
   assert.equal(feedback.statusCode, 200, feedback.body);
   assert.equal(JSON.parse(feedback.body).trustScore, 4);
+  const profileWithFeedback = await request(
+    'GET',
+    '/.netlify/functions/api/user/profile?email=' + encodeURIComponent(account.email),
+    null,
+    '/api/user/profile?email=' + encodeURIComponent(account.email)
+  );
+  assert.equal(profileWithFeedback.statusCode, 200, profileWithFeedback.body);
+  const recentFeedback = JSON.parse(profileWithFeedback.body).recentFeedbacks[0];
+  assert.equal(recentFeedback.authorName, applicantAccount.name);
+  assert.equal(recentFeedback.rating, 4);
+  assert.equal(recentFeedback.comment, 'Helpful service.');
+  assert.ok(recentFeedback.createdAt);
+  const applicantFeedback = await request('POST', '/.netlify/functions/api/feedback', {
+    authorEmail: account.email,
+    applicationId: listedApplicant.id,
+    type: 'job',
+    recordId: jobRecord.id,
+    rating: 5,
+    comment: 'Reliable helper.'
+  }, '/api/feedback');
+  assert.equal(applicantFeedback.statusCode, 200, applicantFeedback.body);
   const duplicateFeedback = await request('POST', '/.netlify/functions/api/feedback', {
     authorEmail: applicantAccount.email,
     targetEmail: account.email,
@@ -311,7 +365,10 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     phone: '+919876543210',
     location: 'Secunderabad, Telangana',
     language: 'hi-IN',
-    voiceEnabled: false
+    voiceEnabled: false,
+    experience: 'Five years local trade experience',
+    skills: 'Plumbing, fixture repair',
+    bio: 'Local independent professional.'
   }, '/api/user/profile');
   assert.equal(profileUpdate.statusCode, 200, profileUpdate.body);
   const updatedProfile = JSON.parse(profileUpdate.body).user;
@@ -319,8 +376,97 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(updatedProfile.location, 'Secunderabad, Telangana');
   assert.equal(updatedProfile.language, 'hi-IN');
   assert.equal(updatedProfile.voiceEnabled, false);
+  assert.equal(updatedProfile.experience, 'Five years local trade experience');
+  assert.equal(updatedProfile.skills, 'Plumbing, fixture repair');
+  assert.equal(updatedProfile.bio, 'Local independent professional.');
 
   const adminHeaders = { 'x-admin-key': 'karyamitra-admin-dev' };
+  const proofImage = 'data:image/jpeg;base64,' + Buffer.from('small test photo').toString('base64');
+  const uploadedProof = await request('POST', '/.netlify/functions/api/user/proofs', {
+    email: account.email,
+    kind: 'shopfront',
+    caption: 'Workshop entrance',
+    location: 'Hyderabad',
+    capturedAt: new Date().toISOString(),
+    imageData: proofImage
+  }, '/api/user/proofs');
+  assert.equal(uploadedProof.statusCode, 201, uploadedProof.body);
+  const proofId = JSON.parse(uploadedProof.body).proof.id;
+  assert.equal(JSON.parse(uploadedProof.body).user.verificationStatus, 'pending');
+  const proofTooLarge = await request('POST', '/.netlify/functions/api/user/proofs', {
+    email: account.email,
+    kind: 'tools',
+    capturedAt: new Date().toISOString(),
+    imageData: 'data:image/jpeg;base64,' + Buffer.alloc(400 * 1024 + 1, 1).toString('base64')
+  }, '/api/user/proofs');
+  assert.equal(proofTooLarge.statusCode, 413);
+  const liveCameraProof = await request('POST', '/.netlify/functions/api/user/proofs', {
+    email: account.email,
+    kind: 'tools',
+    caption: 'Current tools',
+    location: 'Secunderabad',
+    capturedAt: new Date().toISOString(),
+    captureSource: 'live_camera',
+    imageData: proofImage
+  }, '/api/user/proofs');
+  assert.equal(liveCameraProof.statusCode, 201, liveCameraProof.body);
+  const liveCameraResult = JSON.parse(liveCameraProof.body);
+  assert.equal(liveCameraResult.proof.captureSource, 'live_camera');
+  assert.equal(liveCameraResult.user.verificationStatus, 'verified');
+  const adminProofApproval = await request('PATCH', '/.netlify/functions/api/admin/users/' + encodeURIComponent(account.email) + '/verify-proofs', {
+    action: 'approve'
+  }, '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-proofs', adminHeaders);
+  assert.equal(adminProofApproval.statusCode, 200, adminProofApproval.body);
+  assert.equal(JSON.parse(adminProofApproval.body).user.verificationStatus, 'verified');
+  const adminProofRejection = await request('PATCH', '/.netlify/functions/api/admin/users/' + encodeURIComponent(account.email) + '/verify-proofs', {
+    action: 'reject'
+  }, '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-proofs', adminHeaders);
+  assert.equal(adminProofRejection.statusCode, 200, adminProofRejection.body);
+  assert.equal(JSON.parse(adminProofRejection.body).user.verificationStatus, 'none');
+  const adminProofReapproval = await request('PATCH', '/.netlify/functions/api/admin/users/' + encodeURIComponent(account.email) + '/verify-proofs', {
+    action: 'approve'
+  }, '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-proofs', adminHeaders);
+  assert.equal(adminProofReapproval.statusCode, 200, adminProofReapproval.body);
+  assert.equal(JSON.parse(adminProofReapproval.body).user.verificationStatus, 'verified');
+  const publicProofs = await request(
+    'GET',
+    '/.netlify/functions/api/listings/owner-proofs?email=' + encodeURIComponent(account.email),
+    null,
+    '/api/listings/owner-proofs?email=' + encodeURIComponent(account.email)
+  );
+  assert.equal(publicProofs.statusCode, 200, publicProofs.body);
+  assert.equal(JSON.parse(publicProofs.body).intro.proofs.find(item => item.id === proofId).id, proofId);
+  assert.equal(JSON.parse(publicProofs.body).intro.proofs.find(item => item.captureSource === 'live_camera').id, liveCameraResult.proof.id);
+  assert.equal(JSON.parse(publicProofs.body).intro.bio, 'Local independent professional.');
+  const serviceWithProof = JSON.parse((await request(
+    'GET',
+    '/.netlify/functions/api/services',
+    null,
+    '/api/services'
+  )).body).services.find(item => item.id === serviceRecord.id);
+  assert.equal(serviceWithProof.ownerVerificationStatus, 'verified');
+  assert.equal(serviceWithProof.ownerProofCount, 2);
+  assert.equal(serviceWithProof.ownerProofs[0].id, proofId);
+
+  const reportResponse = await request('POST', '/.netlify/functions/api/reports', {
+    targetType: 'job',
+    targetId: String(jobRecord.id),
+    targetEmail: account.email,
+    reporterEmail: applicantAccount.email,
+    reason: 'Misleading listing',
+    details: 'Please verify the details.'
+  }, '/api/reports');
+  assert.equal(reportResponse.statusCode, 201, reportResponse.body);
+  const submittedReport = JSON.parse(reportResponse.body).report;
+  const adminReportList = await request('GET', '/.netlify/functions/api/admin/reports', null, '/api/admin/reports', adminHeaders);
+  assert.equal(adminReportList.statusCode, 200, adminReportList.body);
+  assert.ok(JSON.parse(adminReportList.body).reports.some(report => report.id === submittedReport.id));
+  const resolvedReport = await request('PATCH', '/.netlify/functions/api/admin/reports/' + submittedReport.id, {
+    status: 'resolved'
+  }, '/api/admin/reports/' + submittedReport.id, adminHeaders);
+  assert.equal(resolvedReport.statusCode, 200, resolvedReport.body);
+  assert.equal(JSON.parse(resolvedReport.body).report.status, 'resolved');
+
   const resetCodePath = '/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/reset-code';
   const unauthorizedResetCode = await request(
     'POST',
@@ -487,6 +633,28 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(lookedUpTicket.replies.length, 2);
   assert.deepEqual(lookedUpTicket.chatHistory, supportHistory);
   assert.equal(Object.hasOwn(lookedUpTicket, 'email'), false);
+  const actualNow = Date.now;
+  Date.now = () => actualNow() + 24 * 60 * 60 * 1000 + 1;
+  try {
+    const expiredTicketReply = await request('POST', '/.netlify/functions/api/support/requests/' + supportRequestId + '/reply', {
+      email: applicantAccount.email,
+      message: 'This reply should be rejected.'
+    }, '/api/support/requests/' + supportRequestId + '/reply');
+    assert.equal(expiredTicketReply.statusCode, 400, expiredTicketReply.body);
+    assert.equal(JSON.parse(expiredTicketReply.body).error, 'This support chat is closed. Please start a fresh Help chat for new issues.');
+  } finally {
+    Date.now = actualNow;
+  }
+  const resolvedTicket = await request('PATCH', '/.netlify/functions/api/admin/support/requests/' + supportRequestId, {
+    status: 'resolved'
+  }, '/api/admin/support/requests/' + supportRequestId, adminHeaders);
+  assert.equal(resolvedTicket.statusCode, 200, resolvedTicket.body);
+  const resolvedTicketReply = await request('POST', '/.netlify/functions/api/support/requests/' + supportRequestId + '/reply', {
+    email: applicantAccount.email,
+    message: 'This resolved reply should be rejected.'
+  }, '/api/support/requests/' + supportRequestId + '/reply');
+  assert.equal(resolvedTicketReply.statusCode, 400, resolvedTicketReply.body);
+  assert.equal(JSON.parse(resolvedTicketReply.body).error, 'This support chat is closed. Please start a fresh Help chat for new issues.');
   const adminTicketList = await request(
     'GET',
     '/.netlify/functions/api/admin/support/requests',
@@ -548,6 +716,15 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   )).body);
   assert.equal(participantInbox.totalUnread, 1);
   assert.equal(participantInbox.threads[0].lastMessage.text, 'Yes, it is available.');
+  const ownerMessageId = JSON.parse(ownerMessage.body).message.id;
+  const unauthorizedMessageDelete = await request('DELETE', '/.netlify/functions/api/messages/' + ownerMessageId, {
+    senderEmail: applicantAccount.email
+  }, '/api/messages/' + ownerMessageId);
+  assert.equal(unauthorizedMessageDelete.statusCode, 404);
+  const deletedOwnMessage = await request('DELETE', '/.netlify/functions/api/messages/' + ownerMessageId, {
+    senderEmail: account.email
+  }, '/api/messages/' + ownerMessageId);
+  assert.equal(deletedOwnMessage.statusCode, 200, deletedOwnMessage.body);
 
   const services = JSON.parse((await request('GET', '/.netlify/functions/api/services', null, '/api/services')).body);
   assert.ok(services.services.some(item => item.title === serviceTitle));
@@ -607,7 +784,11 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(finalStats.activeJobs, 0);
   assert.equal(finalStats.activeServices, 1);
   assert.equal(finalStats.totalPosts, 1);
-  assert.equal(finalStats.avgRating, 4);
+  assert.equal(finalStats.avgRating, 4.5);
+  assert.ok(Array.isArray(finalStats.categories.jobs));
+  assert.ok(Array.isArray(finalStats.categories.services));
+  assert.ok(Array.isArray(finalStats.categories.posts));
+  assert.ok(Array.isArray(finalStats.locations));
 
   const help = await request('POST', '/.netlify/functions/api/help', {
     question: 'How do I use Telugu voice?',
@@ -641,7 +822,11 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(overviewResponse.headers['cache-control'], 'no-store');
   const overview = JSON.parse(overviewResponse.body);
   assert.equal(overview.users.length, 2);
-  assert.equal(overview.users.find(user => user.email === account.email).phoneVerified, true);
+  const overviewAccount = overview.users.find(user => user.email === account.email);
+  assert.equal(overviewAccount.phoneVerified, true);
+  assert.equal(overviewAccount.verificationStatus, 'verified');
+  assert.equal(overviewAccount.proofCount, 2);
+  assert.equal(Object.hasOwn(overviewAccount.verificationProofs[0], 'imageData'), false);
   assert.ok(overview.users.every(user => !Object.hasOwn(user, 'passwordHash')));
   assert.equal(overview.users.find(user => user.email === account.email).emailVerified, true);
   assert.equal(overview.users.find(user => user.email === account.email).phoneVerified, true);
@@ -653,6 +838,44 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     && ticket.ticketNumber === supportResult.ticketNumber
     && ticket.chatHistory.length === supportHistory.length
     && ticket.replies.length === 2));
+
+  for (const [type, id] of [['jobs', jobRecord.id], ['services', serviceRecord.id], ['posts', postRecord.id]]) {
+    const unauthorizedDelete = await request('DELETE', '/.netlify/functions/api/' + type + '/' + id, {
+      ownerEmail: applicantAccount.email
+    }, '/api/' + type + '/' + id);
+    assert.equal(unauthorizedDelete.statusCode, 403, unauthorizedDelete.body);
+    const authorizedDelete = await request('DELETE', '/.netlify/functions/api/' + type + '/' + id, {
+      ownerEmail: account.email
+    }, '/api/' + type + '/' + id);
+    assert.equal(authorizedDelete.statusCode, 200, authorizedDelete.body);
+  }
+
+  const suspendApplicant = await request('PATCH', '/.netlify/functions/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/suspend', {
+    suspended: true
+  }, '/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/suspend', adminHeaders);
+  assert.equal(suspendApplicant.statusCode, 200, suspendApplicant.body);
+  assert.equal(JSON.parse(suspendApplicant.body).user.suspended, true);
+  const suspendedLoginChallenge = await getChallenge();
+  const suspendedLogin = await request('POST', '/.netlify/functions/api/login', {
+    email: applicantAccount.email,
+    password: applicantAccount.password,
+    challengeId: suspendedLoginChallenge.challengeId,
+    challengeAnswer: suspendedLoginChallenge.code
+  }, '/api/login');
+  assert.equal(suspendedLogin.statusCode, 403, suspendedLogin.body);
+  const suspendedPost = await request('POST', '/.netlify/functions/api/post', {
+    type: 'community',
+    title: 'Suspended account must not post',
+    contactName: applicantAccount.name,
+    email: applicantAccount.email,
+    location: 'Hyderabad'
+  }, '/api/post');
+  assert.equal(suspendedPost.statusCode, 403, suspendedPost.body);
+  const unblockApplicant = await request('PATCH', '/.netlify/functions/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/suspend', {
+    suspended: false
+  }, '/api/admin/users/' + encodeURIComponent(applicantAccount.email) + '/suspend', adminHeaders);
+  assert.equal(unblockApplicant.statusCode, 200, unblockApplicant.body);
+  assert.equal(JSON.parse(unblockApplicant.body).user.suspended, false);
 });
 
 test('production refuses account and verification requests without persistent configuration', () => {

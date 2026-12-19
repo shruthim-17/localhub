@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#4f46e5" />
+  <meta name="theme-color" content="#062a68" />
   <link rel="manifest" href="manifest.json" />
   <title>KaryaMitra — My Profile</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body class="profile-page">
   <div class="ambient-bg">
     <div class="orb orb-1"></div>
     <div class="orb orb-2"></div>
@@ -40,11 +40,11 @@
         <div class="profile-name-row">
           <h2 id="profileName">Member</h2>
         </div>
-        <p id="profileEmail">member@example.com</p>
+        <p id="profileEmail">Loading account…</p>
       </div>
       <div class="profile-presence" aria-live="polite">
         <span class="presence-dot"></span>
-        <strong id="profileStatus">Active member</strong>
+        <strong id="profileStatus">Loading status…</strong>
         <span class="profile-verified-badge" id="profileVerificationBadge">Account not verified</span>
         <small id="profileLastSeen">Last seen unavailable</small>
       </div>
@@ -53,7 +53,7 @@
     <section class="profile-details" aria-label="Profile summary">
       <div class="profile-stat">
         <strong>Status</strong>
-        <p id="profileStatusSummary">Active today</p>
+        <p id="profileStatusSummary">Loading…</p>
       </div>
       <div class="profile-stat">
         <strong>Phone</strong>
@@ -64,6 +64,9 @@
         <strong>Trust score</strong>
         <p id="profileTrustScore">Not available yet</p>
         <small>From customer and provider ratings</small>
+        <div class="profile-reviews" id="profileRecentFeedbacks" aria-live="polite">
+          <p class="tool-copy">Loading recent reviews...</p>
+        </div>
       </div>
     </section>
 
@@ -80,10 +83,22 @@
         <div class="phone-verification-form">
           <label for="phoneNumberInput">Phone number</label>
           <div class="phone-input-row">
-            <input id="phoneNumberInput" type="tel" autocomplete="tel" placeholder="+919876543210" />
+            <input id="phoneNumberInput" type="tel" autocomplete="tel" placeholder="Enter your phone number" />
             <button class="primary-btn" id="saveProfilePhoneBtn" type="button">Save phone</button>
           </div>
           <p class="otp-verification-status" id="profilePhoneSaveStatus" role="status" aria-live="polite"></p>
+        </div>
+        <div class="email-verification-panel" id="emailVerificationPanel">
+          <div class="tool-heading">
+            <div class="tool-icon">✉️</div>
+            <div>
+              <p class="eyebrow">ACCOUNT SECURITY</p>
+              <h2>Email verification</h2>
+            </div>
+          </div>
+          <p class="tool-copy">Verify your email address with a free 6-digit code delivered by Gmail.</p>
+          <button class="outline-btn" id="verifyEmailBtn" type="button">Verify Email via Free OTP</button>
+          <p class="otp-verification-status" id="emailVerificationStatus" role="status" aria-live="polite"></p>
         </div>
       </article>
 
@@ -123,17 +138,53 @@
         <p class="otp-verification-status" id="profilePreferencesStatus" role="status" aria-live="polite"></p>
       </article>
 
-      <article class="profile-tool-card email-verification-panel" id="emailVerificationPanel">
+      <article class="profile-tool-card profile-proof-editor">
         <div class="tool-heading">
-          <div class="tool-icon">✉️</div>
-          <div>
-            <p class="eyebrow">ACCOUNT SECURITY</p>
-            <h2>Email verification</h2>
-          </div>
+          <div class="tool-icon">📷</div>
+          <div><p class="eyebrow">LIVE CAMERA VERIFICATION</p><h2>Live Shop / Work Photos</h2></div>
         </div>
-        <p class="tool-copy">Verify your email address with a free 6-digit code delivered by Gmail.</p>
-        <button class="outline-btn" id="verifyEmailBtn" type="button">Verify Email via Free OTP</button>
-        <p class="otp-verification-status" id="emailVerificationStatus" role="status" aria-live="polite"></p>
+        <p class="tool-copy">Capture a current photo of your shop, workplace, or tools. Live camera photos verify immediately; admins can review or revoke verification.</p>
+        <div class="proof-status-row">
+          <span id="profileProofStatusBadge">No photos added</span>
+          <small id="profileProofCount">0 / 4 photos</small>
+        </div>
+        <div class="proof-camera-layout">
+          <div class="proof-camera-controls">
+            <label for="proofKindSelect">Photo type</label>
+            <select id="proofKindSelect">
+              <option value="shopfront">Shopfront</option>
+              <option value="office">Office / workplace</option>
+              <option value="tools">Tools / work in progress</option>
+              <option value="workplace">Workplace</option>
+              <option value="other">Other work proof</option>
+            </select>
+            <label for="proofCaptionInput">Caption</label>
+            <input id="proofCaptionInput" type="text" maxlength="120" placeholder="What does this photo show?" />
+            <label for="proofLocationInput">Location</label>
+            <input id="proofLocationInput" type="text" maxlength="200" placeholder="Area, city" />
+            <div class="proof-live-camera" id="proofLiveCamera">
+              <video id="shopWorkCameraPreview" autoplay muted playsinline hidden></video>
+              <p class="proof-camera-placeholder" id="proofCameraPlaceholder">Start your camera to capture a live photo.</p>
+            </div>
+            <div class="proof-camera-actions">
+              <button class="outline-btn" id="startShopWorkCameraBtn" type="button">Start Live Camera</button>
+              <button class="primary-btn" id="captureShopWorkPhotoBtn" type="button" disabled>📸 Capture Live Photo</button>
+            </div>
+            <div class="proof-camera-fallback hidden" id="proofCameraFallback">
+              <p class="tool-copy">Live camera is unavailable. Use your device camera capture instead.</p>
+              <label class="proof-file-label" for="shopWorkPhotoInput">Open device camera</label>
+              <input id="shopWorkPhotoInput" type="file" accept="image/*" capture="environment" />
+            </div>
+            <canvas id="shopWorkPhotoCanvas" hidden></canvas>
+            <p class="otp-verification-status" id="shopWorkPhotoStatus" role="status" aria-live="polite"></p>
+          </div>
+          <aside class="proof-gallery-panel">
+            <h3>Captured photo previews</h3>
+            <div class="profile-proof-gallery" id="profileProofGallery" aria-live="polite">
+              <p class="tool-copy">Loading your photos…</p>
+            </div>
+          </aside>
+        </div>
       </article>
     </section>
 
@@ -149,11 +200,12 @@
       <div class="help-actions">
         <button class="primary-btn" id="openHelpAssistantBtn" type="button">Ask the assistant</button>
         <button class="outline-btn" id="viewAllHelpChatsBtn" type="button">View All Chats →</button>
+        <button class="outline-btn" id="openMessageArchiveBtn" type="button">Message Archive</button>
       </div>
       <div class="ticket-lookup">
         <label for="trackTicketNumberInput">Track Ticket by Number</label>
         <div class="ticket-lookup-row">
-          <input id="trackTicketNumberInput" type="text" maxlength="9" placeholder="KM-123456" autocomplete="off" />
+          <input id="trackTicketNumberInput" type="text" maxlength="9" placeholder="Enter ticket number" autocomplete="off" />
           <button class="outline-btn" id="trackTicketBtn" type="button">Check</button>
         </div>
         <p class="otp-verification-status" id="ticketLookupStatus" role="status" aria-live="polite"></p>
@@ -178,11 +230,11 @@
         </div>
       </div>
 
-      <div class="card-grid">
+      <div class="card-grid profile-history-grid">
         <div class="action-card" id="myRequestsCard">
           <div class="action-top">
             <span class="action-icon">📋</span>
-            <span class="action-badge" id="serviceCountBadge">0 BOOKINGS · 0 POSTED</span>
+            <span class="action-badge" id="serviceCountBadge">Loading…</span>
             <h3>My Service Requests</h3>
             <p>Track your active bookings, quotes, and pros</p>
           </div>
@@ -192,7 +244,7 @@
         <div class="action-card" id="myJobsCard">
           <div class="action-top">
             <span class="action-icon">💼</span>
-            <span class="action-badge" id="jobCountBadge">0 POSTED</span>
+            <span class="action-badge" id="jobCountBadge">Loading…</span>
             <h3>My Jobs & Applications</h3>
             <p>Review hired helpers and shift applicants</p>
           </div>
@@ -202,7 +254,7 @@
         <div class="action-card" id="myPostsCard">
           <div class="action-top">
             <span class="action-icon">💬</span>
-            <span class="action-badge" id="postCountBadge">0 POSTS</span>
+            <span class="action-badge" id="postCountBadge">Loading…</span>
             <h3>My Community Posts</h3>
             <p>View neighborhood notices and replies</p>
           </div>
@@ -214,7 +266,7 @@
             <span class="action-icon">⚙️</span>
             <span class="action-badge">SETTINGS</span>
             <h3>Account & Privacy</h3>
-            <p>Manage security, 6-digit password, and alerts</p>
+            <p>Manage security, password, fulfilled jobs, and alerts</p>
           </div>
           <span class="action-arrow">→</span>
         </div>
@@ -248,7 +300,7 @@
 
         <div class="post-type-grid">
           <div class="post-type-card" id="selectJobTypeBtn">
-            <div class="post-type-icon" style="color: #059669; background: #ecfdf5;">💼</div>
+            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;">💼</div>
             <div class="post-type-info">
               <h3>Post a Job / Need Worker</h3>
               <p>Hire helpers, technicians, delivery riders, or shift workers</p>
@@ -257,7 +309,7 @@
           </div>
 
           <div class="post-type-card" id="selectServiceTypeBtn">
-            <div class="post-type-icon" style="color: #4f46e5; background: #eef2ff;">🛠️</div>
+            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;">🛠️</div>
             <div class="post-type-info">
               <h3>Offer a Local Service</h3>
               <p>List your skills, hourly or visit rates as a verified provider</p>
@@ -266,7 +318,7 @@
           </div>
 
           <div class="post-type-card" id="selectCommunityTypeBtn">
-            <div class="post-type-icon" style="color: #d97706; background: #fffbeb;">🤝</div>
+            <div class="post-type-icon" style="color: #ff6b00; background: #fff7ed;">🤝</div>
             <div class="post-type-info">
               <h3>Community Help or Notice</h3>
               <p>Ask for emergency blood/help, share neighborhood notices or events</p>
@@ -285,34 +337,39 @@
 
         <div class="form-group">
           <label>Job Title / Name of Work *</label>
-          <input type="text" id="jobTitleInput" placeholder="e.g. Restaurant Assistant, Delivery Rider, Carpenter" required />
+          <input type="text" id="jobTitleInput" placeholder="Enter job title" required />
+        </div>
+        <div class="form-group">
+          <label for="jobCategoryInput">Category</label>
+          <input type="text" id="jobCategoryInput" list="jobCategoryOptions" maxlength="100" placeholder="Choose an active category or add one" />
+          <datalist id="jobCategoryOptions"></datalist>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Salary / Pay *</label>
-            <input type="text" id="jobSalaryInput" placeholder="e.g. ₹850/day or ₹15,000/month" required />
+            <input type="text" id="jobSalaryInput" placeholder="Enter salary or pay range" required />
           </div>
           <div class="form-group">
             <label>Date & Timing *</label>
-            <input type="text" id="jobTimingInput" placeholder="e.g. Immediate, 10 AM - 6 PM" required />
+            <input type="text" id="jobTimingInput" placeholder="Enter shift timing" required />
           </div>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
-            <input type="text" id="jobPosterNameInput" placeholder="e.g. Ramesh Kumar" required />
+            <input type="text" id="jobPosterNameInput" placeholder="Enter your name" required />
           </div>
           <div class="form-group">
             <label>Contact Phone Number *</label>
-            <input type="tel" id="jobPhoneInput" placeholder="e.g. +91 98765 43210" required />
+            <input type="tel" id="jobPhoneInput" placeholder="Enter contact number" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Work Location / Locality *</label>
-          <input type="text" id="jobLocationInput" placeholder="e.g. Banjara Hills, Hyderabad" required />
+          <input type="text" id="jobLocationInput" placeholder="Enter locality, city, and state" required />
         </div>
 
         <div class="form-group">
@@ -336,45 +393,34 @@
         <div class="form-row">
           <div class="form-group">
             <label>Service Category *</label>
-            <select id="serviceCategorySelect" required>
-              <option value="Plumbing">Plumbing</option>
-              <option value="Cleaning">Cleaning</option>
-              <option value="Electrical">Electrical</option>
-              <option value="Carpentry">Carpentry</option>
-              <option value="Home Repairs">Home Repairs</option>
-              <option value="Painting">Painting</option>
-              <option value="Appliance Repair">Appliance Repair</option>
-              <option value="Pest Control">Pest Control</option>
-              <option value="Packers & Movers">Packers &amp; Movers</option>
-              <option value="Gardening">Gardening</option>
-              <option value="Other">Other Local Service</option>
-            </select>
+            <input id="serviceCategorySelect" list="serviceCategoryOptions" maxlength="100" placeholder="Enter a category from active listings or add one" required />
+            <datalist id="serviceCategoryOptions"></datalist>
           </div>
           <div class="form-group">
             <label>Pricing / Rate *</label>
-            <input type="text" id="servicePriceInput" placeholder="e.g. ₹299 Visit Fee, ₹500/hr" required />
+            <input type="text" id="servicePriceInput" placeholder="Enter service rate" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Service Title / Specialty *</label>
-          <input type="text" id="serviceTitleInput" placeholder="e.g. Master Pipe Fitting & Leak Repair Specialist" required />
+          <input type="text" id="serviceTitleInput" placeholder="Enter service title" required />
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Provider / Business Name *</label>
-            <input type="text" id="serviceProviderNameInput" placeholder="e.g. Ramesh Plumbing Solutions" required />
+            <input type="text" id="serviceProviderNameInput" placeholder="Enter provider name" required />
           </div>
           <div class="form-group">
             <label>Contact Phone Number *</label>
-            <input type="tel" id="servicePhoneInput" placeholder="e.g. +91 98765 43210" required />
+            <input type="tel" id="servicePhoneInput" placeholder="Enter contact number" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Service Location / Area Covered *</label>
-          <input type="text" id="serviceLocationInput" placeholder="e.g. Hyderabad & Nearby (10 km radius)" required />
+          <input type="text" id="serviceLocationInput" placeholder="Enter service coverage area" required />
         </div>
 
         <div class="form-group">
@@ -397,35 +443,29 @@
 
         <div class="form-group">
           <label>Post Type / Category *</label>
-          <select id="communityCategorySelect" required>
-            <option value="Emergency Help">Emergency Help (Blood / Medical)</option>
-            <option value="Help Needed">🙋 Help Needed</option>
-            <option value="Notice">📢 Neighborhood Notice</option>
-            <option value="Event">🎉 Community Event / Gathering</option>
-            <option value="Neighborhood Alert">⚠️ Neighborhood Alert / Safety</option>
-            <option value="Lost & Found">🐾 Lost & Found</option>
-          </select>
+          <input id="communityCategorySelect" list="communityCategoryOptions" maxlength="100" placeholder="Enter a category from active posts or add one" required />
+          <datalist id="communityCategoryOptions"></datalist>
         </div>
 
         <div class="form-group">
           <label>Post Title *</label>
-          <input type="text" id="communityTitleInput" placeholder="e.g. Urgent B+ Blood Donor Needed at Apollo Hospital" required />
+          <input type="text" id="communityTitleInput" placeholder="Enter notice title" required />
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
-            <input type="text" id="communityNameInput" placeholder="e.g. Priya Sharma" required />
+            <input type="text" id="communityNameInput" placeholder="Enter your name" required />
           </div>
           <div class="form-group">
             <label>Contact Phone Number *</label>
-            <input type="tel" id="communityPhoneInput" placeholder="e.g. +91 98765 43210" required />
+            <input type="tel" id="communityPhoneInput" placeholder="Enter contact number" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Locality / Neighborhood *</label>
-          <input type="text" id="communityLocationInput" placeholder="e.g. Jubilee Hills, Hyderabad" required />
+          <input type="text" id="communityLocationInput" placeholder="Enter locality, city, and state" required />
         </div>
 
         <div class="form-group">

@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#4f46e5" />
+  <meta name="theme-color" content="#062a68" />
   <link rel="manifest" href="manifest.json" />
   <title>KaryaMitra — Platform Overview & Details</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -31,61 +31,68 @@
     </header>
 
     <section class="details-hero">
-      <span class="service-badge-top" style="margin: 0 auto;">🛡️ Trusted Local Ecosystem</span>
+      <span class="service-badge-top" style="margin: 0 auto;">Local listings and community updates</span>
       <h1>One App. Endless Possibilities.</h1>
-      <p>KaryaMitra connects you to trusted local professionals, flexible job opportunities, and neighborhood community updates — all powered by verified members and real-time locality matching.</p>
+      <p>KaryaMitra connects local service listings, job opportunities, and neighborhood updates.</p>
       <div style="display: flex; justify-content: center; gap: 0.85rem; margin-top: 0.5rem; flex-wrap: wrap;">
         <a href="home.html" class="primary-btn" style="padding: 0.85rem 1.6rem;">🚀 Launch Home Dashboard</a>
         <a href="services.html" class="outline-btn" style="padding: 0.85rem 1.4rem; background: rgba(255,255,255,0.1); color: white; border-color: rgba(255,255,255,0.2);">Explore Services</a>
       </div>
     </section>
-
     <section class="details-grid">
       <div class="details-card">
-        <div class="details-card-icon" style="background: #eef2ff; color: #4f46e5;">🛠️</div>
+        <div class="details-card-icon" style="background: #eff6ff; color: #0b4ec4;">🛠️</div>
         <h3>Need a Service</h3>
-        <p>Book background-verified local plumbers, electricians, cleaners, and home repair experts in minutes.</p>
+        <p>Browse local plumbing, electrical, cleaning, and home repair service listings.</p>
         <ul class="details-bullets">
-          <li>100% ID & Police Verified Pros</li>
-          <li>Transparent Upfront Pricing</li>
-          <li>Direct Call & Instant Booking</li>
-          <li>Real-time Pro Availability</li>
+          <li>Search live local listings</li>
+          <li>View provider details</li>
+          <li>Call or message providers</li>
+          <li>Send a booking request</li>
         </ul>
         <a href="services.html" class="primary-btn sm-btn" style="margin-top: auto;">Browse Services →</a>
       </div>
 
       <div class="details-card">
-        <div class="details-card-icon" style="background: #ecfdf5; color: #059669;">💼</div>
+        <div class="details-card-icon" style="background: #eff6ff; color: #0b4ec4;">💼</div>
         <h3>Need Work</h3>
-        <p>Find daily gigs, part-time shifts, delivery roles, and helper jobs with instant employer connections.</p>
+        <p>Browse local jobs and contact employers about opportunities that match your skills.</p>
         <ul class="details-bullets">
-          <li>Fast Same-day & Weekly Payouts</li>
-          <li>One-Tap Availability Toggle</li>
-          <li>Zero Middleman Commission</li>
-          <li>Nearby Shift Notifications</li>
+          <li>Browse currently active jobs</li>
+          <li>Submit applications</li>
+          <li>Contact employers directly</li>
+          <li>Filter by local categories</li>
         </ul>
         <a href="work.html" class="primary-btn sm-btn" style="margin-top: auto; background: var(--work-gradient);">Find Nearby Jobs →</a>
       </div>
 
       <div class="details-card">
-        <div class="details-card-icon" style="background: #fffbeb; color: #d97706;">🤝</div>
+        <div class="details-card-icon" style="background: #fff7ed; color: #ff6b00;">🤝</div>
         <h3>Local Community</h3>
-        <p>Stay updated with neighborhood notices, safety alerts, help requests, and local recommendations.</p>
+        <p>Read and share neighborhood notices, local help requests, and community updates.</p>
         <ul class="details-bullets">
-          <li>Hyperlocal Neighborhood Feed</li>
-          <li>Urgent Help & Blood Donor Alerts</li>
-          <li>Community Skill Sharing</li>
-          <li>Verified Resident Badges</li>
+          <li>Read neighborhood posts</li>
+          <li>Share local notices</li>
+          <li>Request community help</li>
+          <li>Filter live community categories</li>
         </ul>
         <a href="community.html" class="primary-btn sm-btn" style="margin-top: auto; background: var(--community-gradient);">Join Discussions →</a>
       </div>
     </section>
 
+    <section class="category-catalog-section">
+      <div class="category-catalog-heading">
+        <div><p class="eyebrow">EXPLORE KARYAMITRA</p><h2>Local categories</h2></div>
+        <button class="link-button" id="browseDetailsCatalogBtn" type="button">Browse Full Catalog →</button>
+      </div>
+      <div class="home-category-strip details-category-strip" id="detailsCategoryCatalog" aria-label="Live local category catalog"></div>
+    </section>
+
     <section class="trust-banner-card">
       <div class="trust-banner-content">
-        <span class="live-status-pill" style="margin-bottom: 0.6rem; display: inline-block;">🔒 Enterprise Grade Security</span>
-        <h3>Built on Real Trust & Verified People</h3>
-        <p>Every professional, employer, and neighbor on KaryaMitra passes phone verification and identity checks to ensure a safe and reliable experience for everyone.</p>
+        <span class="live-status-pill" style="margin-bottom: 0.6rem; display: inline-block;">Live platform data</span>
+        <h3>Community activity</h3>
+        <p>Counts below are loaded directly from current platform records.</p>
       </div>
       <div class="trust-stats-grid">
         <div>
@@ -110,10 +117,6 @@
         </div>
       </div>
     </section>
-
-    <div style="text-align: center; margin: 1rem 0 2rem;">
-      <a href="home.html" class="primary-btn" style="font-size: 1.05rem; padding: 0.95rem 2.2rem;">Go to Home Dashboard →</a>
-    </div>
 
     <nav class="bottom-nav">
       <a href="home.html" class="nav-item" title="Home">🏠<span>Home</span></a>
@@ -141,7 +144,7 @@
 
         <div class="post-type-grid">
           <div class="post-type-card" id="selectJobTypeBtn">
-            <div class="post-type-icon" style="color: #059669; background: #ecfdf5;">💼</div>
+            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;">💼</div>
             <div class="post-type-info">
               <h3>Post a Job / Need Worker</h3>
               <p>Hire helpers, technicians, delivery riders, or shift workers</p>
@@ -150,7 +153,7 @@
           </div>
 
           <div class="post-type-card" id="selectServiceTypeBtn">
-            <div class="post-type-icon" style="color: #4f46e5; background: #eef2ff;">🛠️</div>
+            <div class="post-type-icon" style="color: #0b4ec4; background: #eff6ff;">🛠️</div>
             <div class="post-type-info">
               <h3>Offer a Local Service</h3>
               <p>List your skills, hourly or visit rates as a verified provider</p>
@@ -159,7 +162,7 @@
           </div>
 
           <div class="post-type-card" id="selectCommunityTypeBtn">
-            <div class="post-type-icon" style="color: #d97706; background: #fffbeb;">🤝</div>
+            <div class="post-type-icon" style="color: #ff6b00; background: #fff7ed;">🤝</div>
             <div class="post-type-info">
               <h3>Community Help or Notice</h3>
               <p>Ask for emergency blood/help, share neighborhood notices or events</p>
@@ -178,34 +181,39 @@
 
         <div class="form-group">
           <label>Job Title / Name of Work *</label>
-          <input type="text" id="jobTitleInput" placeholder="e.g. Restaurant Assistant, Delivery Rider, Carpenter" required />
+          <input type="text" id="jobTitleInput" placeholder="Enter job title" required />
+        </div>
+        <div class="form-group">
+          <label for="jobCategoryInput">Category</label>
+          <input type="text" id="jobCategoryInput" list="jobCategoryOptions" maxlength="100" placeholder="Choose an active category or add one" />
+          <datalist id="jobCategoryOptions"></datalist>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Salary / Pay *</label>
-            <input type="text" id="jobSalaryInput" placeholder="e.g. ₹850/day or ₹15,000/month" required />
+            <input type="text" id="jobSalaryInput" placeholder="Enter salary or pay range" required />
           </div>
           <div class="form-group">
             <label>Date & Timing *</label>
-            <input type="text" id="jobTimingInput" placeholder="e.g. Immediate, 10 AM - 6 PM" required />
+            <input type="text" id="jobTimingInput" placeholder="Enter shift timing" required />
           </div>
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
-            <input type="text" id="jobPosterNameInput" placeholder="e.g. Ramesh Kumar" required />
+            <input type="text" id="jobPosterNameInput" placeholder="Enter your name" required />
           </div>
           <div class="form-group">
             <label>Contact Phone Number *</label>
-            <input type="tel" id="jobPhoneInput" placeholder="e.g. +91 98765 43210" required />
+            <input type="tel" id="jobPhoneInput" placeholder="Enter contact number" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Work Location / Locality *</label>
-          <input type="text" id="jobLocationInput" placeholder="e.g. Banjara Hills, Hyderabad" required />
+          <input type="text" id="jobLocationInput" placeholder="Enter locality, city, and state" required />
         </div>
 
         <div class="form-group">
@@ -229,45 +237,34 @@
         <div class="form-row">
           <div class="form-group">
             <label>Service Category *</label>
-            <select id="serviceCategorySelect" required>
-              <option value="Plumbing">🚰 Plumbing</option>
-              <option value="Cleaning">🧹 Cleaning</option>
-              <option value="Electrical">⚡ Electrical</option>
-              <option value="Carpentry">🪚 Carpentry</option>
-              <option value="Home Repairs">🏠 Home Repairs</option>
-              <option value="Painting">🎨 Painting</option>
-              <option value="Appliance Repair">🔌 Appliance Repair</option>
-              <option value="Pest Control">🐜 Pest Control</option>
-              <option value="Packers & Movers">📦 Packers & Movers</option>
-              <option value="Gardening">🌱 Gardening</option>
-              <option value="Other">🛠️ Other Local Service</option>
-            </select>
+            <input id="serviceCategorySelect" list="serviceCategoryOptions" maxlength="100" placeholder="Enter a category from active listings or add one" required />
+            <datalist id="serviceCategoryOptions"></datalist>
           </div>
           <div class="form-group">
             <label>Pricing / Rate *</label>
-            <input type="text" id="servicePriceInput" placeholder="e.g. ₹299 Visit Fee, ₹500/hr" required />
+            <input type="text" id="servicePriceInput" placeholder="Enter service rate" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Service Title / Specialty *</label>
-          <input type="text" id="serviceTitleInput" placeholder="e.g. Master Pipe Fitting & Leak Repair Specialist" required />
+          <input type="text" id="serviceTitleInput" placeholder="Enter service title" required />
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Provider / Business Name *</label>
-            <input type="text" id="serviceProviderNameInput" placeholder="e.g. Ramesh Plumbing Solutions" required />
+            <input type="text" id="serviceProviderNameInput" placeholder="Enter provider name" required />
           </div>
           <div class="form-group">
             <label>Contact Phone Number *</label>
-            <input type="tel" id="servicePhoneInput" placeholder="e.g. +91 98765 43210" required />
+            <input type="tel" id="servicePhoneInput" placeholder="Enter contact number" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Service Location / Area Covered *</label>
-          <input type="text" id="serviceLocationInput" placeholder="e.g. Hyderabad & Nearby (10 km radius)" required />
+          <input type="text" id="serviceLocationInput" placeholder="Enter service coverage area" required />
         </div>
 
         <div class="form-group">
@@ -290,35 +287,29 @@
 
         <div class="form-group">
           <label>Post Type / Category *</label>
-          <select id="communityCategorySelect" required>
-            <option value="Emergency Help">🚨 Emergency Help (Blood / Medical)</option>
-            <option value="Help Needed">🙋 Help Needed</option>
-            <option value="Notice">📢 Neighborhood Notice</option>
-            <option value="Event">🎉 Community Event / Gathering</option>
-            <option value="Neighborhood Alert">⚠️ Neighborhood Alert / Safety</option>
-            <option value="Lost & Found">🐾 Lost & Found</option>
-          </select>
+          <input id="communityCategorySelect" list="communityCategoryOptions" maxlength="100" placeholder="Enter a category from active posts or add one" required />
+          <datalist id="communityCategoryOptions"></datalist>
         </div>
 
         <div class="form-group">
           <label>Post Title *</label>
-          <input type="text" id="communityTitleInput" placeholder="e.g. Urgent B+ Blood Donor Needed at Apollo Hospital" required />
+          <input type="text" id="communityTitleInput" placeholder="Enter notice title" required />
         </div>
 
         <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
-            <input type="text" id="communityNameInput" placeholder="e.g. Priya Sharma" required />
+            <input type="text" id="communityNameInput" placeholder="Enter your name" required />
           </div>
           <div class="form-group">
             <label>Contact Phone Number *</label>
-            <input type="tel" id="communityPhoneInput" placeholder="e.g. +91 98765 43210" required />
+            <input type="tel" id="communityPhoneInput" placeholder="Enter contact number" required />
           </div>
         </div>
 
         <div class="form-group">
           <label>Locality / Neighborhood *</label>
-          <input type="text" id="communityLocationInput" placeholder="e.g. Jubilee Hills, Hyderabad" required />
+          <input type="text" id="communityLocationInput" placeholder="Enter locality, city, and state" required />
         </div>
 
         <div class="form-group">

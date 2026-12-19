@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#4f46e5" />
+  <meta name="theme-color" content="#062a68" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <title>KaryaMitra — Developer Admin</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -31,6 +34,7 @@
     <main id="adminDashboard" class="admin-dashboard hidden">
       <nav class="admin-tabs" role="tablist" aria-label="Private dashboard sections">
         <button class="admin-tab active" id="usersTab" type="button" role="tab" aria-selected="true" data-panel="usersPanel">Users & Logins</button>
+        <button class="admin-tab" id="reportsTab" type="button" role="tab" aria-selected="false" data-panel="reportsPanel">Reports</button>
         <button class="admin-tab" id="listingsTab" type="button" role="tab" aria-selected="false" data-panel="listingsPanel">All Listings/Posts</button>
         <button class="admin-tab" id="helpLogsTab" type="button" role="tab" aria-selected="false" data-panel="helpLogsPanel">AI Help Q&A Logs</button>
         <button class="admin-tab" id="supportTab" type="button" role="tab" aria-selected="false" data-panel="supportPanel">Human Support Tickets</button>
@@ -46,6 +50,10 @@
         <h2>All Listings & Community Posts</h2>
         <div id="listingsContent" class="admin-record-list"></div>
       </section>
+      <section class="admin-panel hidden" id="reportsPanel" role="tabpanel">
+        <h2>Community Reports</h2>
+        <div id="reportsContent" class="admin-record-list"></div>
+      </section>
       <section class="admin-panel hidden" id="helpLogsPanel" role="tabpanel">
         <h2>AI Help Q&A Logs</h2>
         <div id="helpLogsContent" class="admin-record-list"></div>
@@ -54,7 +62,7 @@
         <div class="admin-support-heading">
           <h2>Human Support Tickets</h2>
           <label for="ticketNumberSearch">Search ticket number
-            <input id="ticketNumberSearch" type="search" placeholder="KM-123456" />
+            <input id="ticketNumberSearch" type="search" placeholder="Enter ticket number" />
           </label>
           <label for="ticketStatusFilter">Filter
             <select id="ticketStatusFilter">
@@ -79,6 +87,7 @@
     const filterNode = document.getElementById('ticketStatusFilter');
     const ticketSearchNode = document.getElementById('ticketNumberSearch');
     let overview = null;
+    let reports = [];
 
     function escapeHtml(value) {
       return String(value || '').replace(/[&<>"']/g, character => ({
@@ -108,7 +117,7 @@
       const visibleUsers = users.filter(user => [user.name, user.email, user.phone]
         .some(value => String(value || '').toLowerCase().includes(query)));
       document.getElementById('usersContent').innerHTML = visibleUsers.length
-        ? `<table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Location</th><th>Email OTP</th><th>Phone Verified</th><th>Last login</th><th>Actions</th></tr></thead><tbody>${visibleUsers.map(user => `
+        ? `<table class="admin-table"><thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Location</th><th>Email OTP</th><th>Phone Verified</th><th>Shop/Work Photos</th><th>Last login</th><th>Actions</th></tr></thead><tbody>${visibleUsers.map(user => `
             <tr>
               <td>${escapeHtml(user.name)}</td>
               <td>${escapeHtml(user.email)}</td>
@@ -116,16 +125,95 @@
               <td>${escapeHtml(user.location || '—')}</td>
               <td>${user.emailVerified ? 'Yes' : 'No'}</td>
               <td>${user.phoneVerified ? 'Yes' : 'No'}</td>
+              <td><span>${escapeHtml(user.verificationStatus || 'none')} · ${Number(user.proofCount || 0)} photo(s)</span><br><button class="outline-btn sm-btn admin-view-proofs" type="button" data-email="${escapeHtml(user.email)}">View photos / intro</button></td>
               <td>${escapeHtml(formatDate(user.lastLoginAt))}</td>
               <td>
                 <div class="admin-user-actions">
                   <button class="outline-btn sm-btn phone-verify-toggle" type="button" data-email="${escapeHtml(user.email)}">${user.phoneVerified ? 'Unverify phone' : 'Verify phone'}</button>
+                  <button class="outline-btn sm-btn proof-approval-button" type="button" data-action="approve" data-email="${escapeHtml(user.email)}">Approve Shop/Work</button>
+                  <button class="outline-btn sm-btn proof-approval-button" type="button" data-action="reject" data-email="${escapeHtml(user.email)}">Reject</button>
+                  <button class="outline-btn sm-btn suspend-user-button" type="button" data-email="${escapeHtml(user.email)}" data-suspended="${user.suspended ? 'true' : 'false'}">${user.suspended ? 'Unblock' : 'Suspend'}</button>
                   <button class="outline-btn sm-btn reset-code-button" type="button" data-email="${escapeHtml(user.email)}">🔑 Reset Code</button>
                 </div>
                 <div class="admin-reset-code-result hidden" role="status" aria-live="polite"></div>
               </td>
             </tr>`).join('')}</tbody></table>`
         : `<p class="tool-copy">${query ? 'No users match that search.' : 'No users found.'}</p>`;
+      document.querySelectorAll('.admin-view-proofs').forEach(button => button.addEventListener('click', async () => {
+        const row = button.closest('tr');
+        const existing = row.nextElementSibling;
+        if (existing && existing.classList.contains('admin-proof-details')) {
+          existing.remove();
+          button.textContent = 'View photos / intro';
+          return;
+        }
+        button.disabled = true;
+        try {
+          const result = await apiRequest('/listings/owner-proofs?email=' + encodeURIComponent(button.dataset.email));
+          const detailRow = document.createElement('tr');
+          detailRow.className = 'admin-proof-details';
+          const cell = document.createElement('td');
+          cell.colSpan = 9;
+          const intro = result.intro || {};
+          const copy = document.createElement('p');
+          copy.textContent = [intro.bio, intro.experience, intro.skills].filter(Boolean).join(' · ') || 'No profile introduction provided.';
+          cell.appendChild(copy);
+          const gallery = document.createElement('div');
+          gallery.className = 'admin-proof-gallery';
+          (intro.proofs || []).forEach(proof => {
+            const figure = document.createElement('figure');
+            const image = document.createElement('img');
+            image.src = proof.imageData;
+            image.alt = proof.caption || proof.kind || 'Shop or work photo';
+            const caption = document.createElement('figcaption');
+            caption.textContent = [proof.caption || proof.kind, proof.location, formatDate(proof.capturedAt)].filter(Boolean).join(' · ');
+            figure.append(image, caption);
+            gallery.appendChild(figure);
+          });
+          if (!gallery.childElementCount) gallery.textContent = 'No photos uploaded.';
+          cell.appendChild(gallery);
+          detailRow.appendChild(cell);
+          row.after(detailRow);
+          button.textContent = 'Hide photos / intro';
+        } catch (error) {
+          statusNode.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      }));
+      document.querySelectorAll('.proof-approval-button').forEach(button => button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const result = await apiRequest('/admin/users/' + encodeURIComponent(button.dataset.email) + '/verify-proofs', {
+            method: 'PATCH',
+            body: JSON.stringify({ action: button.dataset.action })
+          });
+          const user = users.find(item => item.email === button.dataset.email);
+          if (user) user.verificationStatus = result.user.verificationStatus;
+          renderUsers(users);
+          statusNode.textContent = button.dataset.action === 'approve' ? 'Shop/Work photos approved.' : 'Shop/Work verification rejected.';
+        } catch (error) {
+          button.disabled = false;
+          statusNode.textContent = error.message;
+        }
+      }));
+      document.querySelectorAll('.suspend-user-button').forEach(button => button.addEventListener('click', async () => {
+        const suspended = button.dataset.suspended !== 'true';
+        button.disabled = true;
+        try {
+          const result = await apiRequest('/admin/users/' + encodeURIComponent(button.dataset.email) + '/suspend', {
+            method: 'PATCH',
+            body: JSON.stringify({ suspended })
+          });
+          const user = users.find(item => item.email === button.dataset.email);
+          if (user) user.suspended = result.user.suspended;
+          renderUsers(users);
+          statusNode.textContent = suspended ? 'Account suspended.' : 'Account unblocked.';
+        } catch (error) {
+          button.disabled = false;
+          statusNode.textContent = error.message;
+        }
+      }));
       document.querySelectorAll('.phone-verify-toggle').forEach(button => button.addEventListener('click', async () => {
         const user = users.find(item => item.email === button.dataset.email);
         if (!user) return;
@@ -215,6 +303,36 @@
         : '<p class="tool-copy">No assistant Q&A logs found.</p>';
     }
 
+    function renderReports() {
+      const container = document.getElementById('reportsContent');
+      container.innerHTML = reports.length
+        ? reports.map(report => `
+          <article class="admin-record">
+            <div class="support-ticket-heading"><strong>${escapeHtml(report.targetType)} · ${escapeHtml(report.targetId)}</strong><span>${escapeHtml(report.status || 'open')}</span></div>
+            <p><strong>${escapeHtml(report.reason)}</strong>${report.details ? ' · ' + escapeHtml(report.details) : ''}</p>
+            <small>Reporter: ${escapeHtml(report.reporterEmail)} · Reported account: ${escapeHtml(report.targetEmail || 'Unknown')} · ${escapeHtml(formatDate(report.createdAt))}</small>
+            <div class="admin-user-actions">
+              <button class="outline-btn sm-btn report-status-button" type="button" data-id="${Number(report.id)}" data-status="${report.status === 'resolved' ? 'open' : 'resolved'}">${report.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>
+            </div>
+          </article>`).join('')
+        : '<p class="tool-copy">No reports have been filed.</p>';
+      container.querySelectorAll('.report-status-button').forEach(button => button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+          const result = await apiRequest('/admin/reports/' + encodeURIComponent(button.dataset.id), {
+            method: 'PATCH',
+            body: JSON.stringify({ status: button.dataset.status })
+          });
+          const report = reports.find(item => String(item.id) === String(result.report.id));
+          if (report) report.status = result.report.status;
+          renderReports();
+        } catch (error) {
+          button.disabled = false;
+          statusNode.textContent = error.message;
+        }
+      }));
+    }
+
     function renderSupport() {
       const filter = filterNode.value;
       const ticketSearch = ticketSearchNode.value.trim().toUpperCase();
@@ -293,6 +411,7 @@
       renderListings();
       renderHelpLogs(overview.helpLogs || []);
       renderSupport();
+      renderReports();
     }
 
     async function loadOverview() {
@@ -303,6 +422,8 @@
       try {
         statusNode.textContent = 'Loading private dashboard...';
         overview = await apiRequest('/admin/overview');
+        const reportResult = await apiRequest('/admin/reports');
+        reports = reportResult.reports || [];
         renderOverview();
         loginPanel.classList.add('hidden');
         dashboard.classList.remove('hidden');

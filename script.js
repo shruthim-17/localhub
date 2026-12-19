@@ -453,6 +453,8 @@ async function translatePage() {
 }
 
 function setupLanguageSupport() {
+  const userLanguage = getCurrentUser().language;
+  if (userLanguage) localStorage.setItem('karyamitraLanguage', userLanguage);
   document.documentElement.lang = getAppLanguage();
   const select = document.getElementById('appLanguageSelect');
   if (select) {
@@ -536,6 +538,7 @@ async function openListingChat(conversation) {
     : 'listingType=' + encodeURIComponent(conversation.listingType)
       + '&listingId=' + encodeURIComponent(conversation.listingId)
       + '&participantEmail=' + encodeURIComponent(user.email);
+  let latestReportTarget = null;
   const loadThread = async () => {
     const data = await fetchJson('/messages/thread?' + threadQuery + '&viewerEmail=' + encodeURIComponent(user.email));
     const container = document.getElementById('chatMessages');
@@ -544,12 +547,19 @@ async function openListingChat(conversation) {
       return data;
     }
     if (!container) return data;
+    latestReportTarget = data.messages.slice().reverse().find(message =>
+      String(message.senderEmail || '').toLowerCase() !== user.email.toLowerCase()) || null;
+    const reportButton = document.getElementById('reportChatBtn');
+    if (reportButton) reportButton.hidden = !latestReportTarget;
     container.innerHTML = data.messages.length
       ? data.messages.map(message => `
           <article class="chat-message ${message.senderEmail === user.email.toLowerCase() ? 'chat-message-own' : ''}">
             <strong>${escapeHtml(message.senderName || 'Member')}</strong>
             <p>${escapeHtml(message.text)}</p>
             <small>${escapeHtml(formatActivityTime(message.createdAt))}</small>
+            ${message.senderEmail === user.email.toLowerCase()
+              ? `<button type="button" class="outline-btn sm-btn chat-delete-btn" data-message-id="${escapeHtml(message.id)}">🗑️ Unsend</button>`
+              : ''}
           </article>`).join('')
       : '<p class="tool-copy">Start the conversation with a message.</p>';
     container.scrollTop = container.scrollHeight;
@@ -558,6 +568,7 @@ async function openListingChat(conversation) {
   showCustomModal('💬 ' + escapeHtml(conversation.listingTitle || 'Direct message'), `
     <div class="chat-dialog">
       <p class="tool-copy">Conversation with ${escapeHtml(conversation.otherPartyName || conversation.ownerName || 'listing owner')}</p>
+      <button type="button" class="outline-btn sm-btn chat-report-btn" id="reportChatBtn" hidden>🚨 Report</button>
       <div class="chat-messages" id="chatMessages" aria-live="polite"></div>
       <form class="chat-compose" id="chatComposeForm">
         <textarea id="chatMessageInput" maxlength="5000" aria-label="Message" placeholder="Write a message..." required></textarea>
@@ -566,6 +577,32 @@ async function openListingChat(conversation) {
     </div>
   `);
   await loadThread();
+  const reportChatBtn = document.getElementById('reportChatBtn');
+  if (reportChatBtn) reportChatBtn.addEventListener('click', () => {
+    if (latestReportTarget) {
+      reportListing({
+        targetType: 'message',
+        targetId: latestReportTarget.id,
+        targetEmail: latestReportTarget.senderEmail
+      });
+    }
+  });
+  const chatMessages = document.getElementById('chatMessages');
+  if (chatMessages) chatMessages.addEventListener('click', async event => {
+    const button = event.target.closest('.chat-delete-btn');
+    if (!button) return;
+    button.disabled = true;
+    const result = await fetchJson('/messages/' + encodeURIComponent(button.dataset.messageId), {
+      method: 'DELETE',
+      body: JSON.stringify({ senderEmail: user.email })
+    });
+    if (!result || !result.success) {
+      button.disabled = false;
+      alert((result && result.error) || 'Your message could not be deleted.');
+      return;
+    }
+    await loadThread();
+  });
   const notificationState = await loadNotificationItems();
   updateNotificationBadge(notificationState.unread);
   const form = document.getElementById('chatComposeForm');
@@ -608,6 +645,23 @@ async function openListingChat(conversation) {
 
 function getSupportReadStorageKey(ticketId) {
   return 'karyamitraSupportRead:' + String(ticketId);
+}
+
+function isSupportTicketClosed(ticket) {
+  if (ticket.status === 'resolved') return true;
+  const latestAgentReplyAt = (ticket.replies || [])
+    .filter(reply => reply.senderRole === 'agent')
+    .reduce((latest, reply) => Math.max(latest, new Date(reply.createdAt || 0).getTime() || 0), 0);
+  return Boolean(latestAgentReplyAt && Date.now() - latestAgentReplyAt >= 24 * 60 * 60 * 1000);
+}
+
+function showClosedSupportChatNotice() {
+  showCustomModal('Support chat closed', `
+    <div class="support-closed-notice">
+      <p>This support chat is closed. Please start a fresh Help chat for new issues.</p>
+      <a class="primary-btn" href="help.html">Start a fresh Help chat</a>
+    </div>
+  `);
 }
 
 async function loadMySupportTickets(email) {
@@ -657,6 +711,8 @@ async function openSupportTicketChat(ticketRef) {
       const lookup = await fetchJson('/support/ticket/' + encodeURIComponent(String(ticketRef).trim()));
       if (!lookup || !lookup.success) throw new Error((lookup && lookup.error) || 'That support ticket could not be found.');
       ticket = lookup.ticket;
+    } else if (!serviceData) {
+      serviceGrid.innerHTML = '<div class="data-state">Services are unavailable right now.</div>';
     } else {
       const tickets = await loadMySupportTickets(user.email);
       ticket = tickets.find(item => String(item.id) === String(ticketRef));
@@ -674,6 +730,7 @@ async function openSupportTicketChat(ticketRef) {
     .reduce((latest, reply) => Math.max(latest, new Date(reply.createdAt || 0).getTime() || 0), 0);
   localStorage.setItem(getSupportReadStorageKey(ticket.id), String(latestAgentReply));
   const transcript = renderConversationTranscript(getTicketTranscript(ticket));
+  const ticketClosed = isSupportTicketClosed(ticket);
   const replies = (ticket.replies || []).map(reply => `
     <article class="chat-message ${reply.senderRole === 'user' ? 'chat-message-own' : ''}">
       <strong>${escapeHtml(reply.senderName || (reply.senderRole === 'agent' ? 'Support Agent' : 'You'))}</strong>
@@ -690,7 +747,8 @@ async function openSupportTicketChat(ticketRef) {
         ${transcript || '<p class="tool-copy">No chat transcript was saved for this ticket.</p>'}
         ${replies || '<p class="tool-copy">A human agent has been notified. Replies will appear here.</p>'}
       </div>
-      <form class="chat-compose" id="supportTicketReplyForm">
+      ${ticketClosed ? '<div class="support-closed-notice"><p>This support chat is closed. Please start a fresh Help chat for new issues.</p><a class="primary-btn" href="help.html">Start a fresh Help chat</a></div>' : ''}
+      <form class="chat-compose" id="supportTicketReplyForm" ${ticketClosed ? 'hidden' : ''}>
         <textarea id="supportTicketReplyInput" maxlength="5000" aria-label="Reply to support" placeholder="Reply to your support agent..." required></textarea>
         <button class="primary-btn" id="sendSupportTicketReplyBtn" type="submit">Send reply</button>
       </form>
@@ -710,6 +768,10 @@ async function openSupportTicketChat(ticketRef) {
     });
     if (!result || !result.success) {
       if (submitButton) submitButton.disabled = false;
+      if (result && result.error === 'This support chat is closed. Please start a fresh Help chat for new issues.') {
+        showClosedSupportChatNotice();
+        return;
+      }
       alert((result && result.error) || 'Your reply could not be sent.');
       return;
     }
@@ -801,6 +863,43 @@ async function openAllHelpChats() {
   }));
 }
 
+async function openMessageArchive() {
+  const user = getCurrentUser();
+  if (!user.email) {
+    alert('Sign in to view your message archive.');
+    return;
+  }
+  const data = await fetchJson('/messages/threads?email=' + encodeURIComponent(user.email));
+  if (!data || !data.success) {
+    alert((data && data.error) || 'Your message archive could not be loaded.');
+    return;
+  }
+  const rows = (data.threads || []).map(thread => {
+    const lastMessage = thread.lastMessage || {};
+    const sentByUser = lastMessage.senderEmail === user.email.toLowerCase();
+    const otherParty = thread.otherPartyName || thread.otherPartyEmail || 'Member';
+    const senderLabel = sentByUser ? (user.name || 'You') + ' (' + user.email + ')' : otherParty;
+    const recipientLabel = sentByUser ? otherParty : (user.name || 'You') + ' (' + user.email + ')';
+    return `<button type="button" class="archive-thread-entry" data-thread-id="${escapeHtml(thread.threadId)}">
+      <strong>${escapeHtml(thread.listingTitle || 'Direct message')}</strong>
+      <span>From ${escapeHtml(senderLabel)} to ${escapeHtml(recipientLabel)}</span>
+      <small>${escapeHtml(formatFullDateTime(lastMessage.createdAt))}</small>
+      <p>${escapeHtml(String(lastMessage.text || '').slice(0, 120))}</p>
+    </button>`;
+  }).join('');
+  showCustomModal('Message Archive', `<div class="message-archive-list">${rows || '<p class="tool-copy">No messages yet.</p>'}</div>`);
+  document.querySelectorAll('.archive-thread-entry').forEach(button => button.addEventListener('click', () => {
+    const thread = data.threads.find(item => item.threadId === button.dataset.threadId);
+    if (thread) openListingChat({
+      threadId: thread.threadId,
+      listingType: thread.listingType,
+      listingId: thread.listingId,
+      listingTitle: thread.listingTitle,
+      otherPartyName: thread.otherPartyName
+    });
+  }));
+}
+
 async function openHelpLogChat(logs) {
   const conversation = [...logs].sort((left, right) => new Date(left.createdAt || 0) - new Date(right.createdAt || 0)).flatMap(log => [
     { role: 'user', text: log.question },
@@ -883,10 +982,13 @@ async function initHelpPage() {
     supportTicket = ticket;
     if (!ticketPanel) return;
     ticketPanel.hidden = false;
+    const ticketClosed = isSupportTicketClosed(ticket);
     if (ticketNumberLabel) ticketNumberLabel.textContent = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
     if (ticketCopyButton) ticketCopyButton.hidden = false;
     if (ticketNotice) {
-      ticketNotice.textContent = 'A human agent has been notified. Reply here to add details or continue the conversation.';
+      ticketNotice.textContent = ticketClosed
+        ? 'This support chat is closed. Please start a fresh Help chat for new issues.'
+        : 'A human agent has been notified. Reply here to add details or continue the conversation.';
     }
     const transcript = getTicketTranscript(ticket).map(entry => ({
       ...entry,
@@ -908,9 +1010,11 @@ async function initHelpPage() {
       ticketMessages.innerHTML = `
         <div class="support-chat-meta"><span class="support-status-chip">${escapeHtml(ticket.status || 'open')}</span><span>${ticket.assignedAgent ? 'Assigned to ' + escapeHtml(ticket.assignedAgent) : 'Waiting for an agent'}</span></div>
         ${transcriptMarkup || '<p class="tool-copy">No chat transcript was saved.</p>'}
-        ${repliesMarkup || '<p class="tool-copy">There are no human-agent replies yet.</p>'}`;
+        ${repliesMarkup || '<p class="tool-copy">There are no human-agent replies yet.</p>'}
+        ${ticketClosed ? '<a class="primary-btn" href="help.html">Start a fresh Help chat</a>' : ''}`;
       ticketMessages.scrollTop = ticketMessages.scrollHeight;
     }
+    if (ticketReplyForm) ticketReplyForm.hidden = ticketClosed;
     if (form) form.hidden = true;
     if (escalateButton) escalateButton.hidden = true;
   };
@@ -1031,6 +1135,10 @@ async function initHelpPage() {
     });
     if (!result || !result.success) {
       if (submitButton) submitButton.disabled = false;
+      if (result && result.error === 'This support chat is closed. Please start a fresh Help chat for new issues.') {
+        renderTicket({ ...supportTicket, status: 'resolved' });
+        return;
+      }
       alert((result && result.error) || 'Your reply could not be sent.');
       return;
     }
@@ -1073,6 +1181,8 @@ async function initHelpPage() {
         chatId = entry.chatId || chatId;
         entry.logs.forEach(log => conversation.push({ role: 'user', text: log.question }, { role: 'assistant', text: log.answer }));
         renderConversation();
+      } else if (!communityData) {
+        communityList.innerHTML = '<div class="data-state">Community updates are unavailable right now.</div>';
       } else {
         const status = document.getElementById('helpPageStatus');
         if (status) status.textContent = 'That help conversation could not be found.';
@@ -1134,7 +1244,7 @@ async function loadNotificationItems() {
   const messageUnread = messageData && messageData.success
     ? Number(messageData.totalUnread) || 0
     : items.filter(item => item.type === 'message' && item.unread).length;
-  return { items, unread: messageUnread + supportUnread };
+  return { items: items.slice(0, 10), unread: messageUnread + supportUnread };
 }
 
 async function openNotificationsModal() {
@@ -1159,7 +1269,7 @@ async function openNotificationsModal() {
         ? 'data-thread-id="' + escapeHtml(item.thread.threadId) + '"'
         : 'data-ticket-id="' + escapeHtml(item.ticket.id) + '"'}>
       <span class="notification-item-dot" aria-hidden="true"></span>
-      <span class="notification-item-content"><strong>${escapeHtml(targetName)}</strong><span>${escapeHtml(item.text)}</span><small>${escapeHtml(formatActivityTime(item.timestamp))}</small></span>
+      <span class="notification-item-content"><strong>${escapeHtml(targetName)}</strong><span>${escapeHtml(item.text)}</span><small>${escapeHtml(formatFullDateTime(item.timestamp))}</small></span>
     </button>`;
   }).join('') : '<p class="tool-copy">You are all caught up. New messages and support replies will show here.</p>';
   showCustomModal('🔔 Notifications', `<div class="notification-list">${rows}</div>`);
@@ -1223,6 +1333,7 @@ async function saveProfileUpdates(updates) {
   });
   if (result && result.success) {
     localStorage.setItem('karyamitraUser', JSON.stringify(result.user));
+    if (result.user.language) localStorage.setItem('karyamitraLanguage', result.user.language);
     if (Object.prototype.hasOwnProperty.call(updates, 'voiceEnabled')) {
       localStorage.setItem('karyamitraVoiceResponses', result.user.voiceEnabled === true ? 'on' : 'off');
     }
@@ -1231,77 +1342,549 @@ async function saveProfileUpdates(updates) {
 }
 
 function getSelectedCity() {
-  const location = localStorage.getItem('karyamitraLocation') || '';
+  const location = localStorage.getItem('karyamitraLocation') || getCurrentUser().location || '';
   const parts = location.split(',').map(part => part.trim()).filter(Boolean);
-  return parts[0] || 'Hyderabad';
+  return parts[0] || '';
 }
 
 function withCity(endpoint) {
+  const city = getSelectedCity();
+  if (!city) return endpoint;
   const separator = endpoint.includes('?') ? '&' : '?';
-  return endpoint + separator + 'city=' + encodeURIComponent(getSelectedCity());
+  return endpoint + separator + 'city=' + encodeURIComponent(city);
 }
 
 // Check if an item belongs to the current user
 function isItemOwned(item) {
   const user = getCurrentUser();
-  if (!item) return false;
-  const normalizePhone = phone => String(phone || '').replace(/[\s()-]/g, '');
-  if (item.ownerEmail && user.email && item.ownerEmail.toLowerCase() === user.email.toLowerCase()) return true;
-  if (user.phone && [item.ownerPhone, item.phone].some(phone => normalizePhone(phone) === normalizePhone(user.phone))) return true;
-  return false;
+  return Boolean(item && item.ownerEmail && user.email
+    && item.ownerEmail.trim().toLowerCase() === user.email.trim().toLowerCase());
+}
+
+function getListingTrustBadges(listing) {
+  const badges = [];
+  const joined = listing.ownerJoinedAt ? new Date(listing.ownerJoinedAt) : null;
+  if (joined && !Number.isNaN(joined.getTime())) {
+    badges.push(`<span class="listing-trust-badge">Joined ${escapeHtml(joined.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</span>`);
+  }
+  if (listing.ownerPhoneVerified) badges.push('<span class="listing-trust-badge">✔ Phone Verified</span>');
+  if (listing.ownerVerificationStatus === 'verified') {
+    badges.push('<span class="listing-trust-badge listing-trust-badge-verified">🏪 Shop/Work Verified</span>');
+  } else if (listing.ownerVerificationStatus === 'pending' && Number(listing.ownerProofCount) > 0) {
+    badges.push('<span class="listing-trust-badge listing-trust-badge-pending">📸 Photo Added</span>');
+  }
+  return badges.join('');
+}
+
+function hasOwnerIntroduction(listing) {
+  return Boolean(listing.ownerEmail && (
+    Number(listing.ownerProofCount) > 0
+    || String(listing.ownerBio || '').trim()
+    || String(listing.ownerExperience || '').trim()
+    || String(listing.ownerSkills || '').trim()
+  ));
+}
+
+function renderOwnerIntroductionButton(listing) {
+  return hasOwnerIntroduction(listing)
+    ? `<button type="button" class="outline-btn sm-btn owner-intro-btn" data-owner-email="${escapeHtml(listing.ownerEmail)}">🏪 View Shop/Work Photos</button>`
+    : '';
+}
+
+async function openOwnerIntroduction(email) {
+  const data = await fetchJson('/listings/owner-proofs?email=' + encodeURIComponent(email));
+  if (!data || !data.success) {
+    alert((data && data.error) || 'The Shop/Work introduction could not be loaded.');
+    return;
+  }
+  const intro = data.intro || {};
+  const proofs = Array.isArray(intro.proofs) ? intro.proofs : [];
+  const proofCards = proofs.map(proof => `
+    <figure class="owner-proof-card">
+      <img src="${escapeHtml(proof.imageData)}" alt="${escapeHtml(proof.caption || proof.kind || 'Shop or work photo')}" />
+      <figcaption>
+        <strong>${escapeHtml(proof.caption || proof.kind || 'Shop/Work photo')}</strong>
+        <span>${escapeHtml(proof.location || intro.location || 'Location not provided')}</span>
+        <small>${escapeHtml(formatFullDateTime(proof.capturedAt))}</small>
+      </figcaption>
+    </figure>`).join('');
+  const fields = [
+    ['Experience', intro.experience],
+    ['Skills', intro.skills],
+    ['About', intro.bio]
+  ].filter(([, value]) => String(value || '').trim())
+    .map(([label, value]) => `<p><strong>${label}:</strong> ${escapeHtml(value)}</p>`).join('');
+  const joined = intro.joinedAt ? new Date(intro.joinedAt) : null;
+  const status = intro.verificationStatus === 'verified' ? 'Shop/Work Verified'
+    : intro.verificationStatus === 'pending' && proofs.length ? 'Photo Added · Review pending' : '';
+  showCustomModal('🏪 ' + escapeHtml(intro.name || 'Shop / Work Introduction'), `
+    <div class="owner-intro-dialog">
+      <div class="owner-intro-meta">
+        ${intro.location ? `<span>📍 ${escapeHtml(intro.location)}</span>` : ''}
+        ${joined && !Number.isNaN(joined.getTime()) ? `<span>Joined ${escapeHtml(joined.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</span>` : ''}
+        ${intro.phoneVerified ? '<span>✔ Phone Verified</span>' : ''}
+        ${status ? `<span>${escapeHtml(status)}</span>` : ''}
+      </div>
+      ${fields}
+      <div class="owner-proof-gallery">${proofCards || '<p class="tool-copy">No Shop/Work photos have been added.</p>'}</div>
+    </div>
+  `);
+}
+
+async function reportListing({ targetType, targetId, targetEmail }) {
+  const user = getCurrentUser();
+  if (!user.email) {
+    alert('Sign in to report a listing or message.');
+    return;
+  }
+  const reason = prompt('Why are you reporting this?');
+  if (!reason || !reason.trim()) return;
+  const details = prompt('Add details (optional):') || '';
+  const result = await fetchJson('/reports', {
+    method: 'POST',
+    body: JSON.stringify({
+      targetType,
+      targetId: String(targetId),
+      targetEmail,
+      reporterEmail: user.email,
+      reason: reason.trim(),
+      details: details.trim()
+    })
+  });
+  if (!result || !result.success) {
+    alert((result && result.error) || 'Your report could not be submitted.');
+    return;
+  }
+  alert('Report sent to the KaryaMitra Admin Desk. Thank you for helping keep the community safe.');
+}
+
+function attachListingSafetyActions(card, listing, targetType) {
+  const introButton = card.querySelector('.owner-intro-btn');
+  if (introButton) introButton.addEventListener('click', () => openOwnerIntroduction(introButton.dataset.ownerEmail));
+  const reportButton = card.querySelector('.report-listing-btn');
+  if (reportButton) reportButton.addEventListener('click', () => reportListing({
+    targetType,
+    targetId: listing.id,
+    targetEmail: listing.ownerEmail
+  }));
+}
+
+async function deleteOwnedListingFromUi(type, id, ownerEmail) {
+  const endpoints = { job: '/jobs/', service: '/services/', community: '/posts/' };
+  const endpoint = endpoints[type];
+  if (!endpoint) throw new Error('Unsupported listing type.');
+  const result = await fetchJson(endpoint + encodeURIComponent(id), {
+    method: 'DELETE',
+    body: JSON.stringify({ ownerEmail: ownerEmail || getCurrentUser().email })
+  });
+  if (!result || !result.success) throw new Error((result && result.error) || 'The listing could not be deleted.');
+  return result;
 }
 
 function getCategoryIconSvg(label) {
   const value = String(label || '').toLowerCase();
-  if (/lost|found/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="13" cy="13" r="8" fill="#38bdf8"/><path d="m19 19 8 8" stroke="#1e3a8a" stroke-width="4" stroke-linecap="round"/><circle cx="13" cy="13" r="4" fill="none" stroke="#fff" stroke-width="2"/></svg>`;
+  const blue = '#0b4ec4';
+  const navy = '#062a68';
+  const orange = '#ff6b00';
+  const sky = '#0ea5e9';
+  const shell = '<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true">';
+  const stroke = `fill="none" stroke="${navy}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`;
+  if (/plumb|water/.test(value)) return `${shell}<path fill="${sky}" d="M16 3C12 9 7 14 7 20a9 9 0 0 0 18 0c0-6-5-11-9-17Z"/><path ${stroke} d="M12 20a4 4 0 0 0 8 0"/></svg>`;
+  if (/clean/.test(value)) return `${shell}<path fill="${orange}" d="m16 2 3.2 9.8L29 15l-9.8 3.2L16 28l-3.2-9.8L3 15l9.8-3.2L16 2Z"/><path ${stroke} d="m25 21 1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3Z"/></svg>`;
+  if (/electric|appliance/.test(value)) return `${shell}<path fill="${orange}" d="M18 2 6 18h8l-1 12 13-18h-9l1-10Z"/><path ${stroke} d="M17 9 12 16h5l-1 7 6-9h-5l1-5Z"/></svg>`;
+  if (/carpent|repair/.test(value)) return `${shell}<path fill="${orange}" d="m20 4 8 8-4 4-8-8 4-4ZM5 22l13-13 5 5L10 27H5v-5Z"/><path ${stroke} d="m19 5 6 6M7 23l3 3"/></svg>`;
+  if (/lost|found/.test(value)) return `${shell}<circle cx="13" cy="13" r="8" fill="${sky}"/><path d="m19 19 8 8" stroke="${navy}" stroke-width="3.5" stroke-linecap="round"/><circle cx="13" cy="13" r="4" ${stroke}/></svg>`;
+  if (/notice|community/.test(value)) return `${shell}<path fill="${orange}" d="M4 13h6l14-7v20l-14-7H4v-6Z"/><path ${stroke} d="m11 20 3 8h5l-4-10m12-7 3-3m-3 13 3 3"/></svg>`;
+  if (/event/.test(value)) return `${shell}<rect x="4" y="7" width="24" height="22" rx="4" fill="${blue}"/><path d="M4 13h24M10 4v6m12-6v6" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M10 19h4m4 0h4m-12 5h4" stroke="${orange}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  if (/emergency|safety|security/.test(value)) return `${shell}<path fill="${blue}" d="M16 3 27 7v8c0 7-4.5 11-11 14C9.5 26 5 22 5 15V7l11-4Z"/><path fill="${orange}" d="M14 9h4v5h5v4h-5v5h-4v-5H9v-4h5V9Z"/></svg>`;
+  if (/blood/.test(value)) return `${shell}<path fill="${orange}" d="M16 3C12 9 7 14 7 20a9 9 0 0 0 18 0c0-6-5-11-9-17Z"/><path d="M12 20c0-2 1-4 3-6-1 4 0 6 3 8-2 2-6 1-6-2Z" fill="${blue}"/></svg>`;
+  if (/pest|termite|insect/.test(value)) return `${shell}<ellipse cx="16" cy="17" rx="6" ry="8" fill="${orange}"/><circle cx="16" cy="7" r="4" fill="${blue}"/><path ${stroke} d="m10 13-5-3m17 3 5-3M9 19H4m19 0h5m-17 4-4 4m15-4 4 4M13 16h6"/></svg>`;
+  if (/restaurant|kitchen|cook|chef/.test(value)) return `${shell}<path d="M7 17a9 9 0 0 1 18 0v2H7v-2Z" fill="${orange}"/><path ${stroke} d="M4 20h24M16 8V4m-5 5-2-3m12 3 2-3M8 24h16"/></svg>`;
+  if (/technician|skilled/.test(value)) return `${shell}<path d="M19 4a8 8 0 0 0-9 10L4 20l5 5 6-6a8 8 0 0 0 10-9l-5 5-5-5 4-6Z" fill="${blue}"/><path ${stroke} d="m5 21 3 3m9-14 3 3"/></svg>`;
+  if (/delivery|driver|pack|box/.test(value)) return `${shell}<path fill="${blue}" d="M3 8h16v15H3zM19 13h6l4 5v5H19z"/><circle cx="9" cy="24" r="3" fill="${navy}"/><circle cx="24" cy="24" r="3" fill="${orange}"/><path d="M21 15h3l3 4h-6z" fill="#fff"/></svg>`;
+  if (/paint/.test(value)) return `${shell}<path fill="${blue}" d="M6 4h20v10H6z"/><path ${stroke} d="M16 14v5a4 4 0 0 1-4 4h-2v5"/><path d="M9 7h4m3 0h3m-6 4h5" stroke="${orange}" stroke-width="2" stroke-linecap="round"/></svg>`;
+  if (/garden/.test(value)) return `${shell}<path d="M27 5C13 5 6 11 6 20c0 4 3 7 7 7 9 0 14-8 14-22Z" fill="${sky}"/><path d="M5 28 21 11" stroke="${navy}" stroke-width="2.5" stroke-linecap="round"/><path d="M15 17c0 3 2 5 5 5" fill="none" stroke="${orange}" stroke-width="2"/></svg>`;
+  if (/helper|job|work|part-time/.test(value)) return `${shell}<rect x="3" y="9" width="26" height="19" rx="4" fill="${blue}"/><path d="M11 9V6a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v3m-18 7h26m-16-2v5h6v-5" fill="none" stroke="${orange}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  return `${shell}<circle cx="16" cy="16" r="13" fill="${blue}"/><path d="M9 17c0-3 2-5 5-5s5 2 5 5M21 13c2 0 3 2 3 4M8 23c1-3 3-4 6-4s5 1 6 4m1-5c2 0 3 1 4 3" fill="none" stroke="${orange}" stroke-width="2" stroke-linecap="round"/></svg>`;
+}
+
+const CATEGORY_CATALOG = {
+  services: [
+    { name: 'Plumbing', description: 'Tap & pipe leaks, bathroom fittings, tank & sink repair' },
+    { name: 'Cleaning', description: 'Full home deep clean, kitchen, bathroom & sofa wash' },
+    { name: 'Electrical', description: 'Wiring, fan/light install, MCB, inverter & switch repair' },
+    { name: 'Carpentry', description: 'Door locks, hinges, cupboard repair, furniture assembly' },
+    { name: 'Home Repairs', description: 'Tile work, wall drilling, waterproofing, minor masonry' },
+    { name: 'Painting', description: 'Interior/exterior walls, waterproof primer, touch-ups' },
+    { name: 'Appliance Repair', description: 'AC gas/service, fridge, washing machine & geyser' },
+    { name: 'Pest Control', description: 'Cockroach gel, termite, bed-bug & herbal spray' },
+    { name: 'Packers & Movers', description: 'Local house shifting, packing, loading & transport' },
+    { name: 'Gardening', description: 'Lawn trimming, balcony plants, pruning & soil care' }
+  ],
+  jobs: [
+    { name: 'Delivery & Rider', description: 'Local deliveries, parcels, rides, and last-mile support' },
+    { name: 'Helper & Assistant', description: 'General helper, office assistant, and household support' },
+    { name: 'Cleaning & Housekeeping', description: 'Home cleaning, housekeeping, and room support' },
+    { name: 'Packaging & Warehouse', description: 'Packing, sorting, loading, and stock handling' },
+    { name: 'Driver & Transport', description: 'Local driving, pickup, and transport support' },
+    { name: 'Restaurant & Kitchen', description: 'Kitchen prep, serving, dishwashing, and counter support' },
+    { name: 'Technician & Skilled Work', description: 'Electrical, plumbing, appliance, and repair trade work' },
+    { name: 'Security & Part-Time', description: 'Security shifts and part-time local roles' }
+  ],
+  posts: [
+    { name: 'Emergency Help', description: 'Urgent neighborhood requests and immediate assistance' },
+    { name: 'Blood Donor', description: 'Blood group requests and donor coordination' },
+    { name: 'Lost & Found', description: 'Report or locate missing people, pets, and belongings' },
+    { name: 'Neighborhood Notice', description: 'Local notices and community updates' },
+    { name: 'Local Event', description: 'Neighborhood meetups, drives, and local gatherings' },
+    { name: 'Safety Alert', description: 'Share area safety information and precautions' }
+  ]
+};
+
+const CATEGORY_PAGE_CONFIG = {
+  services: { page: 'services.html', label: 'Pros', formType: 'service', inputId: 'serviceSearchInput', search: query => triggerServiceSearch(query) },
+  jobs: { page: 'work.html', label: 'Jobs', formType: 'job', inputId: 'workSearchInput', search: query => triggerWorkSearch(query) },
+  posts: { page: 'community.html', label: 'Posts', formType: 'community', inputId: 'communitySearchInput', search: query => triggerCommunitySearch(query) }
+};
+const categorySnapshots = { services: null, jobs: null, posts: null };
+const activeCatalogCategories = {};
+
+function getCatalogRecords(type, response) {
+  if (!response) return null;
+  const key = type === 'services' ? 'services' : type === 'jobs' ? 'jobs' : 'posts';
+  return Array.isArray(response[key]) ? response[key] : null;
+}
+
+function getLiveCatalogCount(type, category, response) {
+  const records = getCatalogRecords(type, response);
+  if (!records) return null;
+  const normalizedCategory = normalizeCatalogCategory(category);
+  return records.filter(record => normalizeCatalogCategory(record.category) === normalizedCategory).length;
+}
+
+function normalizeCatalogCategory(category) {
+  return String(category || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+function getCatalogCountLabel(type, category, response) {
+  const count = getLiveCatalogCount(type, category, response);
+  const label = CATEGORY_PAGE_CONFIG[type].label;
+  return (count === null ? '—' : count) + ' ' + label;
+}
+
+function getCatalogHref(type, category) {
+  return CATEGORY_PAGE_CONFIG[type].page + '?category=' + encodeURIComponent(category);
+}
+
+function makeCatalogTile(type, category, response, asLink) {
+  const tagName = asLink ? 'a' : 'button';
+  const tile = document.createElement(tagName);
+  tile.className = 'catalog-tile';
+  if (asLink) {
+    tile.href = getCatalogHref(type, category.name);
+  } else {
+    tile.type = 'button';
+    tile.dataset.catalogType = type;
+    tile.dataset.category = category.name;
+    tile.setAttribute('aria-pressed', String(activeCatalogCategories[type] === category.name));
+    if (activeCatalogCategories[type] === category.name) tile.classList.add('is-active');
   }
-  if (/notice|community/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#fb923c" d="M4 13h6l14-7v20l-14-7H4v-6Z"/><path d="m11 20 3 8h5l-4-10M27 11l3-3m-3 13 3 3" fill="none" stroke="#c2410c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const icon = document.createElement('span');
+  icon.className = 'catalog-tile-icon';
+  icon.innerHTML = getCategoryIconSvg(category.name);
+  const name = document.createElement('span');
+  name.className = 'catalog-tile-name';
+  name.textContent = category.name;
+  const count = document.createElement('span');
+  count.className = 'catalog-tile-count';
+  count.textContent = getCatalogCountLabel(type, category.name, response);
+  tile.append(icon, name, count);
+  return tile;
+}
+
+function renderCatalogStrip(containerId, types, responses, asLinks) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  container.replaceChildren();
+  types.forEach(type => {
+    const response = responses[type] || categorySnapshots[type];
+    CATEGORY_CATALOG[type].forEach(category => {
+      container.appendChild(makeCatalogTile(type, category, response, asLinks));
+    });
+  });
+}
+
+function renderFullCatalogModal(scope) {
+  const types = scope === 'all' ? Object.keys(CATEGORY_CATALOG) : [scope];
+  const title = scope === 'all'
+    ? 'KaryaMitra Category Catalog'
+    : scope === 'services' ? 'Service Catalog' : scope === 'jobs' ? 'Work Catalog' : 'Community Catalog';
+  const groups = types.map(type => `
+    <section class="catalog-modal-group">
+      ${scope === 'all' ? `<h3>${type === 'services' ? 'Services' : type === 'jobs' ? 'Work' : 'Community'}</h3>` : ''}
+      <div class="catalog-modal-grid">
+        ${CATEGORY_CATALOG[type].map(category => {
+          const count = getCatalogCountLabel(type, category.name, categorySnapshots[type]);
+          return `<button type="button" class="catalog-modal-item" data-catalog-type="${type}" data-category="${escapeHtml(category.name)}">
+            <span class="catalog-tile-icon">${getCategoryIconSvg(category.name)}</span>
+            <span class="catalog-modal-copy"><strong>${escapeHtml(category.name)}</strong><small>${escapeHtml(category.description)}</small></span>
+            <span class="catalog-tile-count">${escapeHtml(count)}</span>
+          </button>`;
+        }).join('')}
+      </div>
+    </section>`).join('');
+  showCustomModal(title, `<div class="catalog-modal-content">${groups}</div>`);
+  const modal = document.getElementById('customHistoryModal');
+  if (!modal) return;
+  modal.querySelectorAll('.catalog-modal-item').forEach(button => {
+    button.addEventListener('click', () => {
+      const type = button.dataset.catalogType;
+      const category = button.dataset.category;
+      if (scope === 'all') {
+        window.location.href = getCatalogHref(type, category);
+      } else {
+        modal.classList.remove('open');
+        selectCatalogCategory(type, category);
+      }
+    });
+  });
+}
+
+function selectCatalogCategory(type, categoryName) {
+  const category = CATEGORY_CATALOG[type] && CATEGORY_CATALOG[type].find(item => item.name === categoryName);
+  if (!category) return;
+  const config = CATEGORY_PAGE_CONFIG[type];
+  const wasSelected = activeCatalogCategories[type] === category.name;
+  const selectedName = wasSelected ? '' : category.name;
+  activeCatalogCategories[type] = selectedName;
+  const params = new URLSearchParams(window.location.search);
+  if (selectedName) params.set('category', selectedName);
+  else params.delete('category');
+  const query = params.toString();
+  window.history.replaceState({}, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+  const containerId = type === 'services' ? 'categoriesGrid' : type === 'jobs' ? 'workCategoryFilters' : 'communityCategoryFilters';
+  const container = document.getElementById(containerId);
+  if (container) {
+    container.querySelectorAll('[data-catalog-type]').forEach(tile => {
+      const selected = tile.dataset.category === selectedName;
+      tile.classList.toggle('is-active', selected);
+      tile.setAttribute('aria-pressed', String(selected));
+    });
   }
-  if (/event/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="7" width="24" height="22" rx="4" fill="#8b5cf6"/><path d="M4 13h24M10 4v6m12-6v6" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/><path d="M10 18h4m4 0h4m-12 5h4" stroke="#ddd6fe" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  const prefix = type === 'services' ? 'service' : type === 'jobs' ? 'work' : 'community';
+  const banner = document.getElementById(prefix + 'CategoryInfoBanner');
+  const title = document.getElementById(prefix + 'CategoryInfoTitle');
+  const text = document.getElementById(prefix + 'CategoryInfoText');
+  const postButton = document.getElementById(type === 'services' ? 'postServiceCategoryBtn' : type === 'jobs' ? 'postWorkCategoryBtn' : 'postCommunityCategoryBtn');
+  const input = document.getElementById(config.inputId);
+  const filterPill = document.getElementById('catalogFilterPill');
+  const filterName = document.getElementById('catalogFilterName');
+  if (filterPill) filterPill.classList.toggle('hidden', !selectedName);
+  if (filterName) filterName.textContent = selectedName;
+  if (banner) banner.classList.toggle('hidden', !selectedName);
+  if (title) title.textContent = selectedName ? `What's included in ${category.name}` : '';
+  if (text) text.textContent = selectedName ? category.description : '';
+  if (postButton) {
+    postButton.onclick = () => openPostForm(config.formType, selectedName || category.name);
   }
-  if (/emergency|safety|security/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#14b8a6" d="M16 3 27 7v8c0 7-4.5 11-11 14C9.5 26 5 22 5 15V7l11-4Z"/><path fill="#fff" d="M14 9h4v5h5v4h-5v5h-4v-5H9v-4h5V9Z"/></svg>`;
+  if (input) input.value = selectedName;
+  config.search(selectedName);
+}
+
+function clearCatalogSelection(type) {
+  activeCatalogCategories[type] = '';
+  const containerId = type === 'services' ? 'categoriesGrid' : type === 'jobs' ? 'workCategoryFilters' : 'communityCategoryFilters';
+  const container = document.getElementById(containerId);
+  if (container) {
+    container.querySelectorAll('[data-catalog-type]').forEach(tile => {
+      tile.classList.remove('is-active');
+      tile.setAttribute('aria-pressed', 'false');
+    });
   }
-  if (/blood/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#ef4444" d="M16 3C12 9 7 14 7 20a9 9 0 0 0 18 0c0-6-5-11-9-17Z"/><path d="M12 20c0-2 1-4 3-6-1 4 0 6 3 8-2 2-6 1-6-2Z" fill="#fecaca"/></svg>`;
+  const prefix = type === 'services' ? 'service' : type === 'jobs' ? 'work' : 'community';
+  const banner = document.getElementById(prefix + 'CategoryInfoBanner');
+  if (banner) banner.classList.add('hidden');
+  const filterPill = document.getElementById('catalogFilterPill');
+  if (filterPill) filterPill.classList.add('hidden');
+  const filterName = document.getElementById('catalogFilterName');
+  if (filterName) filterName.textContent = '';
+  const input = document.getElementById(CATEGORY_PAGE_CONFIG[type].inputId);
+  if (input) input.value = '';
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('category')) {
+    params.delete('category');
+    const query = params.toString();
+    window.history.replaceState({}, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
   }
-  if (/plumb|water/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#0ea5e9" d="M16 3C12 9 7 14 7 20a9 9 0 0 0 18 0c0-6-5-11-9-17Z"/><path d="M12 20c0-2 1-4 3-6-1 4 0 6 3 8-2 2-6 1-6-2Z" fill="#e0f2fe"/></svg>`;
+}
+
+function setupCategoryCatalogControls() {
+  const listingContainers = [
+    ['categoriesGrid', 'services'],
+    ['workCategoryFilters', 'jobs'],
+    ['communityCategoryFilters', 'posts']
+  ];
+  listingContainers.forEach(([containerId, type]) => {
+    const container = document.getElementById(containerId);
+    if (!container || container.dataset.catalogBound) return;
+    container.dataset.catalogBound = 'true';
+    container.addEventListener('click', event => {
+      const tile = event.target.closest('[data-catalog-type]');
+      if (tile) selectCatalogCategory(type, tile.dataset.category);
+    });
+  });
+
+  [
+    ['browseServiceCatalogBtn', 'services'],
+    ['browseWorkCatalogBtn', 'jobs'],
+    ['browseCommunityCatalogBtn', 'posts']
+  ].forEach(([buttonId, type]) => {
+    const button = document.getElementById(buttonId);
+    if (button) button.addEventListener('click', () => renderFullCatalogModal(type));
+  });
+
+  [
+    'browseHomeCatalogBtn',
+    'browseDetailsCatalogBtn',
+    'browseProfileCatalogBtn'
+  ].forEach(buttonId => {
+    const button = document.getElementById(buttonId);
+    if (button) button.addEventListener('click', () => renderFullCatalogModal('all'));
+  });
+
+  const modal = document.getElementById('catalogModal');
+  const openButton = document.getElementById('openCatalogBtn');
+  const closeButton = document.getElementById('closeCatalogModalBtn');
+  const cardsGrid = document.getElementById('catalogCardsGrid');
+  const currentPageType = window.location.pathname.includes('services')
+    ? 'services'
+    : window.location.pathname.includes('work') ? 'jobs'
+      : window.location.pathname.includes('community') ? 'posts' : '';
+  const typeForTab = tab => tab === 'jobs' ? 'jobs' : tab === 'posts' ? 'posts' : 'services';
+
+  function closeCatalog() {
+    if (!modal) return;
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
   }
-  if (/clean/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="m16 2 3.2 9.8L29 15l-9.8 3.2L16 28l-3.2-9.8L3 15l9.8-3.2L16 2Z" fill="#f59e0b"/><path d="m26 20 1.5 4.5L32 26l-4.5 1.5L26 32l-1.5-4.5L20 26l4.5-1.5L26 20Z" fill="#fb7185"/></svg>`;
+
+  function renderCatalogCards(type) {
+    if (!cardsGrid) return;
+    const response = categorySnapshots[type];
+    cardsGrid.replaceChildren();
+    CATEGORY_CATALOG[type].forEach(category => {
+      const card = document.createElement('article');
+      card.className = 'catalog-modal-item';
+      const details = document.createElement('button');
+      details.type = 'button';
+      details.className = 'catalog-modal-select';
+      details.dataset.catalogAction = 'filter';
+      details.dataset.catalogType = type;
+      details.dataset.category = category.name;
+      details.innerHTML = `<span class="catalog-tile-icon">${getCategoryIconSvg(category.name)}</span>
+        <span class="catalog-modal-copy"><strong>${escapeHtml(category.name)}</strong><small>${escapeHtml(category.description)}</small></span>
+        <span class="catalog-tile-count">${escapeHtml(getCatalogCountLabel(type, category.name, response))}</span>`;
+      const postButton = document.createElement('button');
+      postButton.type = 'button';
+      postButton.className = 'catalog-post-btn';
+      postButton.dataset.catalogAction = 'post';
+      postButton.dataset.catalogType = type;
+      postButton.dataset.category = category.name;
+      postButton.textContent = '+ Post in ' + category.name;
+      card.append(details, postButton);
+      cardsGrid.appendChild(card);
+    });
   }
-  if (/pest/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><ellipse cx="16" cy="18" rx="6" ry="9" fill="#84cc16"/><circle cx="16" cy="8" r="4" fill="#65a30d"/><path d="m10 14-5-3m17 3 5-3M10 20l-5 3m17-3 5 3M13 6l-3-3m9 3 3-3" stroke="#3f6212" stroke-width="2" stroke-linecap="round"/></svg>`;
+
+  async function refreshCatalogCounts() {
+    const [services, jobs, posts] = await Promise.all([
+      fetchJson(withCity('/services')),
+      fetchJson(withCity('/jobs')),
+      fetchJson(withCity('/posts'))
+    ]);
+    categorySnapshots.services = services;
+    categorySnapshots.jobs = jobs;
+    categorySnapshots.posts = posts;
+    const activeTab = modal && modal.querySelector('[data-catalog-tab][aria-selected="true"]');
+    renderCatalogCards(typeForTab(activeTab ? activeTab.dataset.catalogTab : 'services'));
   }
-  if (/electric|appliance/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#facc15" d="M18 2 6 18h8l-1 12 13-18h-9l1-10Z"/><path d="m17 9-5 7h5l-1 7 6-9h-5l1-5Z" fill="#fff" opacity=".8"/></svg>`;
+
+  function openCatalog() {
+    if (!modal) return;
+    const defaultTab = currentPageType || 'services';
+    modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+    modal.querySelectorAll('[data-catalog-tab]').forEach(tab => {
+      const selected = tab.dataset.catalogTab === defaultTab;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.classList.toggle('active', selected);
+    });
+    if (cardsGrid) cardsGrid.innerHTML = '<p class="tool-copy catalog-loading">Loading live category counts...</p>';
+    refreshCatalogCounts();
   }
-  if (/delivery|driver/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#38bdf8" d="M3 8h16v15H3zM19 13h6l4 5v5h-10z"/><circle cx="9" cy="24" r="3" fill="#1e293b"/><circle cx="24" cy="24" r="3" fill="#1e293b"/><path d="M21 15h3l3 4h-6z" fill="#e0f2fe"/></svg>`;
+
+  if (openButton) openButton.addEventListener('click', openCatalog);
+  if (closeButton) closeButton.addEventListener('click', closeCatalog);
+  if (modal) {
+    modal.addEventListener('click', event => {
+      if (event.target === modal) closeCatalog();
+      const tab = event.target.closest('[data-catalog-tab]');
+      if (tab) {
+        modal.querySelectorAll('[data-catalog-tab]').forEach(item => {
+          const selected = item === tab;
+          item.setAttribute('aria-selected', String(selected));
+          item.classList.toggle('active', selected);
+        });
+        renderCatalogCards(typeForTab(tab.dataset.catalogTab));
+      }
+      const action = event.target.closest('[data-catalog-action]');
+      if (!action) return;
+      const type = action.dataset.catalogType;
+      const category = action.dataset.category;
+      if (action.dataset.catalogAction === 'post') {
+        closeCatalog();
+        openPostForm(CATEGORY_PAGE_CONFIG[type].formType, category);
+        return;
+      }
+      closeCatalog();
+      if (currentPageType === type) {
+        selectCatalogCategory(type, category);
+      } else {
+        window.location.href = getCatalogHref(type, category);
+      }
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && modal.classList.contains('open')) closeCatalog();
+    });
   }
-  if (/pack|box|packaging/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path fill="#f97316" d="m16 3 13 7v13l-13 7-13-7V10l13-7Z"/><path d="m4 10 12 7 12-7M16 17v12M11 6l13 7" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+
+  const clearFilterButton = document.getElementById('clearCatalogFilterBtn');
+  if (clearFilterButton && currentPageType) {
+    clearFilterButton.addEventListener('click', () => {
+      clearCatalogSelection(currentPageType);
+      CATEGORY_PAGE_CONFIG[currentPageType].search('');
+    });
   }
-  if (/restaurant/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 19a11 11 0 0 1 22 0H5Z" fill="#fb923c"/><path d="M4 22h24v4H4z" fill="#ea580c"/><path d="M16 5v5m-6-4v4m12-4v4" stroke="#fef3c7" stroke-width="2" stroke-linecap="round"/></svg>`;
-  }
-  if (/paint/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M6 4h20v10H6z" rx="2" fill="#a78bfa"/><path d="M16 14v5a4 4 0 0 1-4 4h-2v5" fill="none" stroke="#7c3aed" stroke-width="3" stroke-linecap="round"/><path d="M9 7h4m3 0h3m-6 4h5" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`;
-  }
-  if (/garden/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M27 5C13 5 6 11 6 20c0 4 3 7 7 7 9 0 14-8 14-22Z" fill="#22c55e"/><path d="M5 28 21 11" stroke="#166534" stroke-width="2.5" stroke-linecap="round"/><path d="M15 17c0 3 2 5 5 5" fill="none" stroke="#bbf7d0" stroke-width="2"/></svg>`;
-  }
-  if (/carpent|repair/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="m20 4 8 8-4 4-8-8 4-4ZM5 22l13-13 5 5L10 27H5v-5Z" fill="#f97316"/><path d="m19 5 6 6M7 23l3 3" stroke="#fff7ed" stroke-width="2" stroke-linecap="round"/></svg>`;
-  }
-  if (/helper|job|work|part-time/.test(value)) {
-    return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="9" width="26" height="19" rx="4" fill="#6366f1"/><path d="M11 9V6a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v3m-18 7h26m-16-2v5h6v-5" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
-  }
-  return `<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="#8b5cf6"/><path d="M9 17c0-3 2-5 5-5s5 2 5 5M21 13c2 0 3 2 3 4M8 23c1-3 3-4 6-4s5 1 6 4m1-5c2 0 3 1 4 3" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>`;
+}
+
+async function loadStaticPageCatalogs() {
+  const detailCatalog = document.getElementById('detailsCategoryCatalog');
+  const profileCatalog = document.getElementById('profileCategoryCatalog');
+  if (!detailCatalog && !profileCatalog) return;
+  const emptyResponses = { services: null, jobs: null, posts: null };
+  if (detailCatalog) renderCatalogStrip('detailsCategoryCatalog', Object.keys(CATEGORY_CATALOG), emptyResponses, true);
+  if (profileCatalog) renderCatalogStrip('profileCategoryCatalog', Object.keys(CATEGORY_CATALOG), emptyResponses, true);
+  const [services, jobs, posts] = await Promise.all([
+    fetchJson(withCity('/services')),
+    fetchJson(withCity('/jobs')),
+    fetchJson(withCity('/posts'))
+  ]);
+  categorySnapshots.services = services;
+  categorySnapshots.jobs = jobs;
+  categorySnapshots.posts = posts;
+  const responses = { services, jobs, posts };
+  if (detailCatalog) renderCatalogStrip('detailsCategoryCatalog', Object.keys(CATEGORY_CATALOG), responses, true);
+  if (profileCatalog) renderCatalogStrip('profileCategoryCatalog', Object.keys(CATEGORY_CATALOG), responses, true);
 }
 
 function hydrateCategoryIcons(root) {
@@ -1319,7 +1902,7 @@ function setupCompactSuggestionChips() {
   let expanded = false;
   const update = () => {
     chips.forEach((chip, index) => {
-      chip.hidden = !expanded && index >= 3;
+      chip.hidden = false;
     });
     toggle.hidden = chips.length <= 3;
     toggle.textContent = expanded ? 'Show Less ↑' : 'View All →';
@@ -1331,57 +1914,6 @@ function setupCompactSuggestionChips() {
   });
   update();
 }
-
-function setupCategoryFilterBar(containerId, toggleId, inputId, search) {
-  const container = document.getElementById(containerId);
-  const toggle = document.getElementById(toggleId);
-  const input = document.getElementById(inputId);
-  if (!container || !toggle) return;
-  const chips = Array.from(container.querySelectorAll('[data-filter-value]'));
-  const clearButton = document.getElementById(containerId === 'workCategoryFilters' ? 'clearWorkSearchBtn' : 'clearCommunitySearchBtn');
-  const clearSelection = () => chips.forEach(chip => {
-    chip.classList.remove('is-active');
-    chip.setAttribute('aria-pressed', 'false');
-  });
-  let expanded = false;
-  const update = () => {
-    chips.forEach((chip, index) => {
-      chip.hidden = !expanded && index >= 3;
-    });
-    container.classList.toggle('is-expanded', expanded);
-    toggle.hidden = chips.length <= 3;
-    toggle.textContent = expanded ? 'Show Less ↑' : 'View All →';
-    toggle.setAttribute('aria-expanded', String(expanded));
-  };
-  toggle.addEventListener('click', () => {
-    expanded = !expanded;
-    update();
-  });
-  chips.forEach(chip => chip.addEventListener('click', () => {
-    const wasActive = chip.classList.contains('is-active');
-    chips.forEach(item => {
-      item.classList.remove('is-active');
-      item.setAttribute('aria-pressed', 'false');
-    });
-    if (wasActive) {
-      if (input) input.value = '';
-      search('');
-      return;
-    }
-    chip.classList.add('is-active');
-    chip.setAttribute('aria-pressed', 'true');
-    const value = chip.dataset.filterValue || '';
-    if (input) input.value = value;
-    search(value);
-  }));
-  if (input) input.addEventListener('input', () => {
-    clearSelection();
-  });
-  if (clearButton) clearButton.addEventListener('click', clearSelection);
-  update();
-}
-
-let showAllCategories = false;
 
 // API Fetch helper
 async function fetchJson(endpoint, options = {}) {
@@ -1412,10 +1944,9 @@ document.addEventListener('DOMContentLoaded', () => {
   setupLocationManager();
   setupInteractivePostModal();
   setupLiveSearch();
+  setupCategoryCatalogControls();
   hydrateCategoryIcons();
   setupCompactSuggestionChips();
-  setupCategoryFilterBar('workCategoryFilters', 'toggleWorkFiltersBtn', 'workSearchInput', triggerWorkSearch);
-  setupCategoryFilterBar('communityCategoryFilters', 'toggleCommunityFiltersBtn', 'communitySearchInput', triggerCommunitySearch);
   setupNotifications();
   const pendingVoiceAnnouncement = sessionStorage.getItem('karyamitraPendingVoiceAnnouncement');
   if (pendingVoiceAnnouncement) {
@@ -1436,6 +1967,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (document.getElementById('workJobsGrid')) initWorkPage();
   if (document.getElementById('communityFeedList')) initCommunityPage();
   if (document.getElementById('profileName')) initProfilePage();
+  loadStaticPageCatalogs();
   if (document.getElementById('helpChatPage')) initHelpPage();
   if (document.getElementById('statsTotalUsers')) loadPlatformStats();
   startVisibleFeedRefresh();
@@ -1518,7 +2050,7 @@ function setupActionVoiceFeedback() {
     };
     if (postTypeMessages[control.id]) return postTypeMessages[control.id];
 
-    const labelElement = control.querySelector('h3');
+    const labelElement = control.querySelector('h3, .catalog-tile-name');
     const label = (control.getAttribute('aria-label') || control.title || (labelElement && labelElement.textContent) || control.textContent || '')
       .replace(/[^\p{L}\p{N}\s]/gu, ' ')
       .replace(/\s+/g, ' ')
@@ -1527,7 +2059,7 @@ function setupActionVoiceFeedback() {
     if (control.id === 'toggleCategoriesBtn') return 'Showing all service categories.';
     if (/^(close|✕)$/i.test(label)) return 'Closing the dialog.';
     if (/^clear\b/i.test(label)) return 'Clearing the search.';
-    if (control.matches('.category-card')) return 'Filtering services by ' + label + '.';
+    if (control.matches('.category-card, .catalog-tile')) return 'Filtering by ' + label + '.';
     if (control.matches('.action-card')) return 'Opening ' + label.toLowerCase() + '.';
     if (control.tagName === 'BUTTON' && control.type === 'submit') return 'Submitting ' + label.toLowerCase() + '.';
     return 'Selecting ' + label.toLowerCase() + '.';
@@ -1579,7 +2111,8 @@ function setupUserHeader() {
   if (greeting) {
     const hours = new Date().getHours();
     const timeOfDay = hours < 12 ? 'Good morning' : hours < 17 ? 'Good afternoon' : 'Good evening';
-    greeting.textContent = timeOfDay + ', ' + user.name + '!';
+    const name = String(user.name || '').trim();
+    greeting.textContent = name ? timeOfDay + ', ' + name + '!' : 'Welcome to KaryaMitra';
   }
 }
 
@@ -1826,10 +2359,31 @@ function setupLocationManager() {
   const saveCustomLocBtn = document.getElementById('saveCustomLocBtn');
   const subtext = document.getElementById('homeSubtext');
   const statusPill = document.getElementById('locStatusPill');
+  const activeLocations = document.getElementById('activeLocationOptions');
+  const renderLocation = location => {
+    if (!subtext) return;
+    const parts = String(location || '').split(',').map(part => part.trim()).filter(Boolean);
+    let activePart = 0;
+    const showPart = () => {
+      subtext.textContent = parts.length ? parts[activePart] : 'Set your location';
+      subtext.title = parts.join(' · ') || 'Set your location';
+      subtext.classList.remove('location-roll-active');
+      void subtext.offsetWidth;
+      subtext.classList.add('location-roll-active');
+    };
+    showPart();
+    if (subtext.locationTimer) clearInterval(subtext.locationTimer);
+    if (parts.length > 1) {
+      subtext.locationTimer = setInterval(() => {
+        activePart = (activePart + 1) % parts.length;
+        showPart();
+      }, 2600);
+    }
+  };
 
-  const savedLoc = localStorage.getItem('karyamitraLocation') || 'Hyderabad, Telangana';
-  if (subtext) subtext.textContent = savedLoc;
-  if (statusPill) statusPill.textContent = localStorage.getItem('karyamitraLocType') || 'LIVE';
+  const savedLoc = localStorage.getItem('karyamitraLocation') || getCurrentUser().location || '';
+  renderLocation(savedLoc);
+  if (statusPill) statusPill.textContent = localStorage.getItem('karyamitraLocType') || (savedLoc ? 'SET' : '—');
 
   if (!openModalBtn || !modal) return;
 
@@ -1884,13 +2438,37 @@ function setupLocationManager() {
     });
   }
 
-  document.querySelectorAll('.city-chip').forEach(chip => {
-    chip.addEventListener('click', () => {
-      const city = chip.getAttribute('data-city');
-      setLocation(city, 'CITY');
+  if (activeLocations) {
+    activeLocations.addEventListener('click', event => {
+      const chip = event.target.closest('[data-city]');
+      if (!chip) return;
+      setLocation(chip.dataset.city, 'LISTINGS');
       modal.classList.remove('open');
     });
-  });
+    fetchJson('/stats').then(data => {
+      if (!data || !data.success) {
+        activeLocations.textContent = 'Active locations are unavailable right now.';
+        return;
+      }
+      const locations = Array.isArray(data.locations) ? data.locations : [];
+      activeLocations.replaceChildren();
+      if (!locations.length) {
+        const empty = document.createElement('p');
+        empty.className = 'category-empty-state';
+        empty.textContent = 'No active listing locations yet.';
+        activeLocations.appendChild(empty);
+        return;
+      }
+      locations.forEach(location => {
+        const button = document.createElement('button');
+        button.className = 'city-chip';
+        button.type = 'button';
+        button.dataset.city = location;
+        button.textContent = location;
+        activeLocations.appendChild(button);
+      });
+    });
+  }
 
   if (saveCustomLocBtn && customCityInput) {
     saveCustomLocBtn.addEventListener('click', () => {
@@ -1906,7 +2484,7 @@ function setupLocationManager() {
   function setLocation(loc, type) {
     localStorage.setItem('karyamitraLocation', loc);
     localStorage.setItem('karyamitraLocType', type);
-    if (subtext) subtext.textContent = loc;
+    renderLocation(loc);
     if (statusPill) statusPill.textContent = type;
     
     const profLoc = document.getElementById('profileLoc');
@@ -1918,7 +2496,7 @@ function setupLocationManager() {
         method: 'PATCH',
         body: JSON.stringify({ email: user.email, location: loc })
       }).then(res => {
-        if (res && res.success) localStorage.setItem('karyamitraUser', JSON.stringify(res.user));
+        if (res && res.success) storeCurrentUser({ ...user, ...res.user });
       });
     }
     if (document.getElementById('homeJobsGrid') || document.getElementById('servicesListGrid') || document.getElementById('workJobsGrid') || document.getElementById('communityFeedList')) {
@@ -1975,13 +2553,22 @@ function setupLiveSearch() {
   }
 
   const serviceInput = document.getElementById('serviceSearchInput');
-  if (serviceInput) serviceInput.addEventListener('input', (e) => triggerServiceSearch(e.target.value.trim()));
+  if (serviceInput) serviceInput.addEventListener('input', (e) => {
+    if (activeCatalogCategories.services && e.target.value.trim() !== activeCatalogCategories.services) clearCatalogSelection('services');
+    triggerServiceSearch(e.target.value.trim());
+  });
 
   const workInput = document.getElementById('workSearchInput');
-  if (workInput) workInput.addEventListener('input', (e) => triggerWorkSearch(e.target.value.trim()));
+  if (workInput) workInput.addEventListener('input', (e) => {
+    if (activeCatalogCategories.jobs && e.target.value.trim() !== activeCatalogCategories.jobs) clearCatalogSelection('jobs');
+    triggerWorkSearch(e.target.value.trim());
+  });
 
   const communityInput = document.getElementById('communitySearchInput');
-  if (communityInput) communityInput.addEventListener('input', (e) => triggerCommunitySearch(e.target.value.trim()));
+  if (communityInput) communityInput.addEventListener('input', (e) => {
+    if (activeCatalogCategories.posts && e.target.value.trim() !== activeCatalogCategories.posts) clearCatalogSelection('posts');
+    triggerCommunitySearch(e.target.value.trim());
+  });
 
   const clearHomeBtn = document.getElementById('clearSearchBtn');
   if (clearHomeBtn) clearHomeBtn.addEventListener('click', () => { if (globalInput) globalInput.value = ''; triggerHomeSearch(''); });
@@ -2218,7 +2805,7 @@ function handleVoiceCommand(command) {
     { terms: ['book', 'book service'], selector: '.book-pro-btn', message: 'Opening booking options.' },
     { terms: ['reply'], selector: '.reply-btn', message: 'Opening the reply form.' },
     { terms: ['helpful'], selector: '.helpful-btn', message: 'Marking this as helpful.' },
-    { terms: ['view all categories', 'show all'], selector: '#toggleCategoriesBtn', message: 'Showing all categories.' },
+    { terms: ['view all categories', 'show all'], selector: '#browseServiceCatalogBtn, #browseWorkCatalogBtn, #browseCommunityCatalogBtn, #browseHomeCatalogBtn, #browseDetailsCatalogBtn, #browseProfileCatalogBtn', message: 'Opening the category catalog.' },
     { terms: ['toggle availability', 'go available', 'go unavailable'], selector: '#workerToggleBtn', message: 'Updating your availability.' },
     { terms: ['logout', 'log out', 'sign out'], selector: '#logoutBtn', message: 'Signing you out.' },
     { terms: ['show password'], selector: '#togglePasswordBtn', message: 'Showing the password.' },
@@ -2308,6 +2895,7 @@ async function initHomePage() {
   const grid = document.getElementById('homeJobsGrid');
   if (!grid) return;
 
+  renderCatalogStrip('homeCategoryStrip', Object.keys(CATEGORY_CATALOG), categorySnapshots, true);
   grid.innerHTML = '<div class="data-state">Loading fresh nearby opportunities...</div>';
 
   const serviceGrid = document.getElementById('homeServicesGrid');
@@ -2320,7 +2908,17 @@ async function initHomePage() {
     fetchJson(withCity('/services')),
     fetchJson(withCity('/posts'))
   ]);
-  if (!data || !data.jobs || data.jobs.length === 0) {
+  categorySnapshots.services = serviceData;
+  categorySnapshots.jobs = data;
+  categorySnapshots.posts = communityData;
+  renderCatalogStrip('homeCategoryStrip', Object.keys(CATEGORY_CATALOG), {
+    services: serviceData,
+    jobs: data,
+    posts: communityData
+  }, true);
+  if (!data) {
+    grid.innerHTML = '<div class="data-state">Job listings are unavailable right now.</div>';
+  } else if (!data.jobs || data.jobs.length === 0) {
     grid.innerHTML = '<div class="data-state">No jobs found nearby. Post one with the ➕ button!</div>';
   } else {
     grid.innerHTML = '';
@@ -2333,6 +2931,8 @@ async function initHomePage() {
     if (serviceData && serviceData.services && serviceData.services.length > 0) {
       serviceGrid.innerHTML = '';
       serviceData.services.slice(0, 3).forEach(service => serviceGrid.appendChild(createServiceProviderCard(service)));
+    } else if (!serviceData) {
+      serviceGrid.innerHTML = '<div class="data-state">Services are unavailable right now.</div>';
     } else {
       serviceGrid.innerHTML = '<div class="data-state">No nearby services listed yet.</div>';
     }
@@ -2342,6 +2942,8 @@ async function initHomePage() {
     if (communityData && communityData.posts && communityData.posts.length > 0) {
       communityList.innerHTML = '';
       communityData.posts.slice(0, 3).forEach(post => communityList.appendChild(createCommunityCard(post)));
+    } else if (!communityData) {
+      communityList.innerHTML = '<div class="data-state">Community updates are unavailable right now.</div>';
     } else {
       communityList.innerHTML = '<div class="data-state">No community updates nearby yet.</div>';
     }
@@ -2365,15 +2967,30 @@ async function triggerHomeSearch(query) {
     bannerText.textContent = 'Showing results for "' + query + '"';
   }
 
-  const data = await fetchJson(withCity('/jobs?q=' + encodeURIComponent(query)));
-  grid.innerHTML = '';
-
-  if (!data || !data.jobs || data.jobs.length === 0) {
-    grid.innerHTML = '<div class="data-state" style="grid-column: 1/-1;">No jobs matching "' + query + '". <a href="services.html?q=' + encodeURIComponent(query) + '" style="color: var(--primary); text-decoration: underline;">Search in Services →</a></div>';
-    return;
-  }
-
-  data.jobs.forEach(job => grid.appendChild(createJobCard(job)));
+  const serviceGrid = document.getElementById('homeServicesGrid');
+  const communityList = document.getElementById('homeCommunityFeedList');
+  const encodedQuery = encodeURIComponent(query);
+  const [jobs, services, posts] = await Promise.all([
+    fetchJson(withCity('/jobs?q=' + encodedQuery)),
+    fetchJson(withCity('/services?q=' + encodedQuery)),
+    fetchJson(withCity('/posts?q=' + encodedQuery))
+  ]);
+  const renderResults = (container, data, records, createCard, unavailableText, emptyText, limit) => {
+    if (!container) return;
+    container.replaceChildren();
+    if (!data) {
+      container.innerHTML = `<div class="data-state">${unavailableText}</div>`;
+    } else if (!Array.isArray(data[records]) || data[records].length === 0) {
+      container.innerHTML = `<div class="data-state">${emptyText}</div>`;
+    } else {
+      data[records].slice(0, limit || data[records].length).forEach(item => {
+        container.appendChild(createCard(item));
+      });
+    }
+  };
+  renderResults(grid, jobs, 'jobs', createJobCard, 'Job listings are unavailable right now.', 'No matching jobs found.');
+  renderResults(serviceGrid, services, 'services', createServiceProviderCard, 'Services are unavailable right now.', 'No matching services found.', 3);
+  renderResults(communityList, posts, 'posts', createCommunityCard, 'Community updates are unavailable right now.', 'No matching community posts found.', 3);
 }
 
 // ========================================================
@@ -2382,72 +2999,28 @@ async function triggerHomeSearch(query) {
 async function initServicesPage() {
   const catGrid = document.getElementById('categoriesGrid');
   const listGrid = document.getElementById('servicesListGrid');
-  const toggleBtn = document.getElementById('toggleCategoriesBtn');
   const countBadge = document.getElementById('servicesCountBadge');
-
-  const categories = [
-    { title: 'Plumbing' },
-    { title: 'Cleaning' },
-    { title: 'Electrical' },
-    { title: 'Carpentry' },
-    { title: 'Home Repairs' },
-    { title: 'Painting' },
-    { title: 'Appliance Repair' },
-    { title: 'Pest Control' },
-    { title: 'Packers & Movers' },
-    { title: 'Gardening' }
-  ];
-
-  function renderCategories() {
-    if (!catGrid) return;
-    catGrid.innerHTML = '';
-    const visibleList = showAllCategories ? categories : categories.slice(0, 3);
-    
-    visibleList.forEach(s => {
-      const card = document.createElement('div');
-      card.className = 'category-card';
-      card.innerHTML = `
-        <span class="cat-icon">${getCategoryIconSvg(s.title)}</span>
-        <h3 class="cat-title">${s.title}</h3>
-      `;
-      card.addEventListener('click', () => {
-        const input = document.getElementById('serviceSearchInput');
-        if (input) {
-          input.value = s.title;
-          triggerServiceSearch(s.title);
-        }
-      });
-      catGrid.appendChild(card);
-    });
-
-    if (toggleBtn) {
-      toggleBtn.textContent = showAllCategories 
-        ? 'Show Less ↑'
-        : 'View All (' + categories.length + ') →';
-      toggleBtn.setAttribute('aria-expanded', String(showAllCategories));
-    }
-  }
-
-  if (toggleBtn && !toggleBtn.dataset.listenerAttached) {
-    toggleBtn.addEventListener('click', () => {
-      showAllCategories = !showAllCategories;
-      renderCategories();
-    });
-    toggleBtn.dataset.listenerAttached = 'true';
-  }
-
-  renderCategories();
-
   if (listGrid) {
+    if (catGrid) renderCatalogStrip('categoriesGrid', ['services'], { services: categorySnapshots.services }, false);
     listGrid.innerHTML = '<div class="data-state">Loading verified local service providers...</div>';
     const data = await fetchJson(withCity('/services'));
-    
+    categorySnapshots.services = data;
+    if (catGrid) renderCatalogStrip('categoriesGrid', ['services'], { services: data }, false);
+
     if (data && data.services && data.services.length > 0) {
-      if (countBadge) countBadge.textContent = data.services.length + ' Available';
+      if (countBadge) countBadge.textContent = data.total + ' Available';
       listGrid.innerHTML = '';
       data.services.forEach(serv => listGrid.appendChild(createServiceProviderCard(serv)));
+    } else if (!data) {
+      if (countBadge) countBadge.textContent = 'Unavailable';
+      listGrid.innerHTML = '<div class="data-state">Service listings are unavailable right now.</div>';
     } else {
+      if (countBadge) countBadge.textContent = '0 Available';
       listGrid.innerHTML = '<div class="data-state">No service providers listed yet. Be the first to list!</div>';
+    }
+    const requestedCategory = new URLSearchParams(window.location.search).get('category');
+    if (requestedCategory && CATEGORY_CATALOG.services.some(category => category.name === requestedCategory)) {
+      selectCatalogCategory('services', requestedCategory);
     }
   }
 }
@@ -2460,6 +3033,7 @@ async function triggerServiceSearch(query) {
   if (!listGrid) return;
 
   if (!query) {
+    clearCatalogSelection('services');
     if (banner) banner.classList.add('hidden');
     initServicesPage();
     return;
@@ -2506,33 +3080,38 @@ function createServiceProviderCard(serv) {
       <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem;">
         ${serv.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(serv.phone)}</span>` : ''}
         <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(serv.providerName || 'Service provider')}</span>
-        ${serv.ownerPhoneVerified ? '<span class="owner-phone-verified">✔ Phone Verified</span>' : ''}
-        <span style="font-size: 0.82rem; color: #d97706; font-weight: 700;">⭐ ${ratingLabel}</span>
+        ${getListingTrustBadges(serv)}
+        <span style="font-size: 0.82rem; color: #ff6b00; font-weight: 700;">⭐ ${ratingLabel}</span>
       </div>
     </div>
     <div style="display: flex; gap: 0.6rem; margin-top: 0.4rem; flex-wrap: wrap;">
+      ${renderOwnerIntroductionButton(serv)}
       ${owned ? `
-        <button class="outline-btn sm-btn delete-profile-btn" type="button" style="color: #dc2626; border-color: #fecaca; background: #fef2f2;">
-          🗑️ Delete Work Profile
+        <button class="outline-btn sm-btn delete-profile-btn" type="button" style="color: #ff6b00; border-color: #fed7aa; background: #fff7ed;">
+          🗑️ Delete
         </button>
       ` : `
         <button class="primary-btn sm-btn call-pro-btn" type="button">📞 Call Now</button>
         <button class="outline-btn sm-btn message-listing-btn" type="button">💬 Message</button>
         <button class="outline-btn sm-btn book-pro-btn" type="button">⚡ Book Service</button>
+        <button class="outline-btn sm-btn report-listing-btn" type="button">🚨 Report</button>
       `}
     </div>
   `;
+  attachListingSafetyActions(card, serv, 'service');
 
   if (owned) {
     const deleteBtn = card.querySelector('.delete-profile-btn');
     if (deleteBtn) {
       deleteBtn.addEventListener('click', async () => {
         if (confirm('Are you sure you want to remove your "' + serv.title + '" work profile from KaryaMitra?')) {
-          const res = await fetchJson('/services/' + serv.id, { method: 'DELETE' });
-          if (res && res.success) {
+          try {
+            await deleteOwnedListingFromUi('service', serv.id, getCurrentUser().email);
             announceVoiceAction('Your service work profile has been removed.');
             alert('🗑️ Your service work profile has been removed.');
             initServicesPage();
+          } catch (error) {
+            alert(error.message);
           }
         }
       });
@@ -2588,17 +3167,38 @@ async function initWorkPage() {
 
   if (!grid) return;
 
+  renderCatalogStrip('workCategoryFilters', ['jobs'], { jobs: categorySnapshots.jobs }, false);
   grid.innerHTML = '<div class="data-state">Loading nearby job listings...</div>';
   const data = await fetchJson(withCity('/jobs'));
+  categorySnapshots.jobs = data;
+  renderCatalogStrip('workCategoryFilters', ['jobs'], { jobs: data }, false);
 
-  if (!data || !data.jobs || data.jobs.length === 0) {
+  if (!data) {
+    if (countBadge) countBadge.textContent = 'Unavailable';
+    grid.innerHTML = '<div class="data-state">Job listings are unavailable right now.</div>';
+    const requestedCategory = new URLSearchParams(window.location.search).get('category');
+    if (requestedCategory && CATEGORY_CATALOG.jobs.some(category => category.name === requestedCategory)) {
+      selectCatalogCategory('jobs', requestedCategory);
+    }
+    return;
+  }
+  if (!data.jobs || data.jobs.length === 0) {
+    if (countBadge) countBadge.textContent = '0 Active Jobs';
     grid.innerHTML = '<div class="data-state">No open positions right now. Post a job to hire!</div>';
+    const requestedCategory = new URLSearchParams(window.location.search).get('category');
+    if (requestedCategory && CATEGORY_CATALOG.jobs.some(category => category.name === requestedCategory)) {
+      selectCatalogCategory('jobs', requestedCategory);
+    }
     return;
   }
 
   if (countBadge) countBadge.textContent = data.jobs.length + ' Active Jobs';
   grid.innerHTML = '';
   data.jobs.forEach(job => grid.appendChild(createJobCard(job)));
+  const requestedCategory = new URLSearchParams(window.location.search).get('category');
+  if (requestedCategory && CATEGORY_CATALOG.jobs.some(category => category.name === requestedCategory)) {
+    selectCatalogCategory('jobs', requestedCategory);
+  }
   translatePage();
 }
 
@@ -2610,6 +3210,7 @@ async function triggerWorkSearch(query) {
   if (!grid) return;
 
   if (!query) {
+    clearCatalogSelection('jobs');
     if (banner) banner.classList.add('hidden');
     initWorkPage();
     return;
@@ -2658,28 +3259,32 @@ function createJobCard(job) {
       <p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.45; margin: 0.4rem 0;">
         ${escapeHtml(job.description)}
       </p>
+      <p class="job-safety-warning">KaryaMitra is free for seekers. Never pay money or deposits for a job.</p>
       <p style="font-size: 0.76rem; color: var(--text-light); margin: 0 0 0.5rem;">Posted ${escapeHtml(formatActivityTime(job.createdAt))}</p>
       <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem;">
         ${job.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(job.phone)}</span>` : ''}
         <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(job.contactName || 'Employer')}</span>
-        ${job.ownerPhoneVerified ? '<span class="owner-phone-verified">✔ Phone Verified</span>' : ''}
+        ${getListingTrustBadges(job)}
       </div>
     </div>
     <div class="job-card-actions" style="flex-wrap: wrap;">
+      ${renderOwnerIntroductionButton(job)}
       ${owned ? `
-        <button class="primary-btn sm-btn helper-found-btn" type="button" style="background: #059669; box-shadow: 0 4px 14px rgba(5, 150, 105, 0.28);">
+        <button class="primary-btn sm-btn helper-found-btn" type="button" style="background: #0b4ec4; box-shadow: 0 4px 14px rgba(6, 42, 104, 0.28);">
           ✅ Found Helper (Close Job)
         </button>
-        <button class="outline-btn sm-btn delete-job-btn" type="button" style="color: #dc2626; border-color: #fecaca; background: #fef2f2;">
-          🗑️ Remove
+        <button class="outline-btn sm-btn delete-job-btn" type="button" style="color: #ff6b00; border-color: #fed7aa; background: #fff7ed;">
+          🗑️ Delete
         </button>
       ` : `
         <button class="primary-btn sm-btn apply-btn" type="button">⚡ Apply Now</button>
         <button class="outline-btn sm-btn call-employer-btn" type="button">📞 Contact</button>
         <button class="outline-btn sm-btn message-listing-btn" type="button">💬 Message</button>
+        <button class="outline-btn sm-btn report-listing-btn" type="button">🚨 Report</button>
       `}
     </div>
   `;
+  attachListingSafetyActions(card, job, 'job');
 
   if (owned) {
     // Fulfill Job (Helper Found)
@@ -2687,10 +3292,14 @@ function createJobCard(job) {
     if (fulfillBtn) {
       fulfillBtn.addEventListener('click', async () => {
         if (confirm('🎉 Congratulations! Did you find a helper for "' + job.title + '"?\n\nThis will remove the job from the public board and move it to your Completed History.')) {
-          const res = await fetchJson('/jobs/' + job.id + '/fulfill', { method: 'POST' });
+          const res = await fetchJson('/jobs/' + job.id + '/fulfill', {
+            method: 'POST',
+            body: JSON.stringify({ ownerEmail: getCurrentUser().email })
+          });
           if (res && res.success) {
             announceVoiceAction('Your job was marked as fulfilled and archived.');
             alert('🎉 Job marked as fulfilled! It has been removed from the public board and archived in your Profile History.');
+            openJobApplicantFeedback(job);
             if (window.location.pathname.includes('work')) initWorkPage();
             else if (window.location.pathname.includes('home')) initHomePage();
           } else {
@@ -2705,12 +3314,14 @@ function createJobCard(job) {
     if (deleteBtn) {
       deleteBtn.addEventListener('click', async () => {
         if (confirm('Are you sure you want to delete this job listing?')) {
-          const res = await fetchJson('/jobs/' + job.id, { method: 'DELETE' });
-          if (res && res.success) {
+          try {
+            await deleteOwnedListingFromUi('job', job.id, getCurrentUser().email);
             announceVoiceAction('Your job listing was deleted.');
             alert('🗑️ Job listing removed.');
             if (window.location.pathname.includes('work')) initWorkPage();
             else if (window.location.pathname.includes('home')) initHomePage();
+          } catch (error) {
+            alert(error.message);
           }
         }
       });
@@ -2725,7 +3336,7 @@ function createJobCard(job) {
       });
       if (!result || !result.success) return alert((result && result.error) || 'Your application could not be saved.');
       announceVoiceAction('Your application was submitted.');
-      alert('🎉 Application submitted for "' + job.title + '".');
+      alert('🎉 Application submitted for "' + job.title + '".\n\nKaryaMitra is free for seekers. Never pay money or deposits for a job.');
       openFeedbackDialog(job, 'job', job.title);
     });
     card.querySelector('.call-employer-btn').addEventListener('click', () => {
@@ -2753,17 +3364,60 @@ async function initCommunityPage() {
   const countBadge = document.getElementById('communityCountBadge');
   if (!list) return;
 
+  renderCatalogStrip('communityCategoryFilters', ['posts'], { posts: categorySnapshots.posts }, false);
   list.innerHTML = '<div class="data-state">Loading community feed...</div>';
   const data = await fetchJson(withCity('/posts'));
+  categorySnapshots.posts = data;
+  renderCatalogStrip('communityCategoryFilters', ['posts'], { posts: data }, false);
 
-  if (!data || !data.posts || data.posts.length === 0) {
+  if (!data) {
+    if (countBadge) countBadge.textContent = 'Unavailable';
+    list.innerHTML = '<div class="data-state">Community posts are unavailable right now.</div>';
+    const requestedCategory = new URLSearchParams(window.location.search).get('category');
+    if (requestedCategory && CATEGORY_CATALOG.posts.some(category => category.name === requestedCategory)) {
+      selectCatalogCategory('posts', requestedCategory);
+    }
+    return;
+  }
+  if (!data.posts || data.posts.length === 0) {
+    if (countBadge) countBadge.textContent = '0 Updates';
     list.innerHTML = '<div class="data-state">No posts in your neighborhood yet. Share the first update!</div>';
+    const requestedCategory = new URLSearchParams(window.location.search).get('category');
+    if (requestedCategory && CATEGORY_CATALOG.posts.some(category => category.name === requestedCategory)) {
+      selectCatalogCategory('posts', requestedCategory);
+    }
     return;
   }
 
   if (countBadge) countBadge.textContent = data.posts.length + ' Updates';
   list.innerHTML = '';
   data.posts.forEach(p => list.appendChild(createCommunityCard(p)));
+  const requestedCategory = new URLSearchParams(window.location.search).get('category');
+  if (requestedCategory && CATEGORY_CATALOG.posts.some(category => category.name === requestedCategory)) {
+    selectCatalogCategory('posts', requestedCategory);
+  }
+}
+
+async function setupDynamicPostCategoryOptions() {
+  const [services, jobs, posts] = await Promise.all([
+    fetchJson(withCity('/services')),
+    fetchJson(withCity('/jobs')),
+    fetchJson(withCity('/posts'))
+  ]);
+  const fillDatalist = (id, categories) => {
+    const datalist = document.getElementById(id);
+    if (!datalist) return;
+    datalist.replaceChildren();
+    (categories || []).forEach(category => {
+      const option = document.createElement('option');
+      option.value = category.name;
+      option.label = `${category.name} (${category.count})`;
+      datalist.appendChild(option);
+    });
+  };
+  fillDatalist('serviceCategoryOptions', services && services.categories);
+  fillDatalist('jobCategoryOptions', jobs && jobs.categories);
+  fillDatalist('communityCategoryOptions', posts && posts.categories);
 }
 
 async function triggerCommunitySearch(query) {
@@ -2774,6 +3428,7 @@ async function triggerCommunitySearch(query) {
   if (!list) return;
 
   if (!query) {
+    clearCatalogSelection('posts');
     if (banner) banner.classList.add('hidden');
     initCommunityPage();
     return;
@@ -2827,20 +3482,23 @@ function createCommunityCard(p) {
     <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.4rem 0;">
       ${p.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(p.phone)}</span>` : ''}
       <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(p.contactName || 'Neighbor')}</span>
-      ${p.ownerPhoneVerified ? '<span class="owner-phone-verified">✔ Phone Verified</span>' : ''}
+      ${getListingTrustBadges(p)}
     </div>
     <div class="post-footer-actions">
+      ${renderOwnerIntroductionButton(p)}
       ${owned ? `
-        <button class="post-reply-btn delete-post-btn" type="button" style="color: #dc2626; border-color: #fecaca; background: #fef2f2;">🗑️ Delete Post</button>
+        <button class="post-reply-btn delete-post-btn" type="button" style="color: #ff6b00; border-color: #fed7aa; background: #fff7ed;">🗑️ Delete</button>
       ` : `
         <button class="post-reply-btn helpful-btn" type="button" aria-pressed="${alreadyHelpful}">👍 Helpful (${helpfulCount})</button>
         <button class="post-reply-btn reply-btn" type="button">💬 Reply</button>
-        <button class="post-reply-btn call-btn" type="button" style="background: #ecfdf5; color: #059669; border-color: #a7f3d0;">📞 Call</button>
+        <button class="post-reply-btn call-btn" type="button" style="background: #eff6ff; color: #0b4ec4; border-color: #bfdbfe;">📞 Call</button>
         <button class="post-reply-btn message-listing-btn" type="button">💬 Message</button>
+        <button class="post-reply-btn report-listing-btn" type="button">🚨 Report</button>
       `}
     </div>
     <div class="post-replies" aria-live="polite"></div>
   `;
+  attachListingSafetyActions(card, p, 'community');
 
   const repliesContainer = card.querySelector('.post-replies');
   const renderReplies = () => {
@@ -2863,11 +3521,13 @@ function createCommunityCard(p) {
     if (delBtn) {
       delBtn.addEventListener('click', async () => {
         if (confirm('Delete this community notice?')) {
-          const res = await fetchJson('/posts/' + p.id, { method: 'DELETE' });
-          if (res && res.success) {
+          try {
+            await deleteOwnedListingFromUi('community', p.id, user.email);
             announceVoiceAction('Your community post was deleted.');
             alert('Notice deleted.');
             initCommunityPage();
+          } catch (error) {
+            alert(error.message);
           }
         }
       });
@@ -2939,6 +3599,17 @@ function formatActivityTime(value) {
   return time + ' (' + day + '/' + month + '/' + date.getFullYear() + ')';
 }
 
+function formatFullDateTime(value) {
+  const date = new Date(value);
+  return !value || Number.isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleString([], {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  });
+}
+
 function formatLastSeen(value) {
   if (!value) return 'Last seen unavailable';
   const date = new Date(value);
@@ -2952,8 +3623,9 @@ function formatLastSeen(value) {
 
 function openFeedbackDialog(record, type, title) {
   const user = getCurrentUser();
-  if (!user.email || !record.ownerEmail) {
-    alert('Feedback is unavailable until the listing owner has an account email.');
+  const targetEmail = record.targetApplicationId ? '' : (record.targetEmail || record.ownerEmail);
+  if (!user.email || (!targetEmail && !record.targetApplicationId)) {
+    alert('Feedback is unavailable until you sign in and a review target is available.');
     return;
   }
   showCustomModal('⭐ Share your feedback', `
@@ -2962,7 +3634,8 @@ function openFeedbackDialog(record, type, title) {
       <div class="feedback-stars" role="radiogroup" aria-label="Rating from one to five stars">
         ${[1, 2, 3, 4, 5].map(value => `<button type="button" class="feedback-star" data-rating="${value}" aria-label="${value} stars">★</button>`).join('')}
       </div>
-      <textarea id="feedbackCommentInput" placeholder="Tell the community about your experience (optional)"></textarea>
+      <p class="feedback-rating-counter" id="feedbackRatingCounter" aria-live="polite">0 / 5</p>
+      <textarea id="feedbackCommentInput" maxlength="2000" placeholder="Type your message..."></textarea>
       <button type="button" class="primary-btn" id="submitFeedbackBtn" disabled>Submit feedback</button>
     </div>
   `);
@@ -2971,7 +3644,12 @@ function openFeedbackDialog(record, type, title) {
   const stars = document.querySelectorAll('.feedback-star');
   stars.forEach(star => star.addEventListener('click', () => {
     rating = Number(star.dataset.rating);
-    stars.forEach(item => item.classList.toggle('selected', Number(item.dataset.rating) <= rating));
+    stars.forEach(item => {
+      const selected = Number(item.dataset.rating) <= rating;
+      item.classList.toggle('selected', selected);
+      item.setAttribute('aria-checked', String(Number(item.dataset.rating) === rating));
+    });
+    document.getElementById('feedbackRatingCounter').textContent = rating + ' / 5';
     document.getElementById('submitFeedbackBtn').disabled = false;
   }));
   document.getElementById('submitFeedbackBtn').addEventListener('click', async () => {
@@ -2979,7 +3657,8 @@ function openFeedbackDialog(record, type, title) {
       method: 'POST',
       body: JSON.stringify({
         authorEmail: user.email,
-        targetEmail: record.ownerEmail,
+        ...(targetEmail ? { targetEmail } : {}),
+        ...(record.targetApplicationId ? { applicationId: record.targetApplicationId } : {}),
         type,
         recordId: record.id,
         rating,
@@ -2993,14 +3672,50 @@ function openFeedbackDialog(record, type, title) {
   });
 }
 
+async function openJobApplicantFeedback(job) {
+  const user = getCurrentUser();
+  const result = await fetchJson('/applications?jobId=' + encodeURIComponent(job.id) + '&email=' + encodeURIComponent(user.email));
+  if (!result || !result.success) {
+    alert((result && result.error) || 'Job applicants could not be loaded for feedback.');
+    return;
+  }
+  const applicants = result.applications || [];
+  if (!applicants.length) {
+    alert('The job is closed. There are no applicants available to review.');
+    return;
+  }
+  const options = applicants.map((applicant, index) => `
+    <button type="button" class="archive-thread-entry feedback-applicant-option" data-applicant-index="${index}">
+      <strong>${escapeHtml(applicant.applicantName || 'Applicant')}</strong>
+      <span>${escapeHtml(applicant.status || 'submitted')} · ${escapeHtml(formatFullDateTime(applicant.createdAt))}</span>
+    </button>`).join('');
+  showCustomModal('⭐ Rate your helper', `
+    <div class="message-archive-list">
+      <p class="tool-copy">Choose the applicant who helped with "${escapeHtml(job.title)}".</p>
+      ${options}
+    </div>
+  `);
+  document.querySelectorAll('.feedback-applicant-option').forEach(button => button.addEventListener('click', () => {
+    const applicant = applicants[Number(button.dataset.applicantIndex)];
+    if (!applicant) return;
+    document.getElementById('customHistoryModal').classList.remove('open');
+    openFeedbackDialog({
+      ...job,
+      targetApplicationId: applicant.id
+    }, 'job', (applicant.applicantName || 'your helper') + ' on "' + job.title + '"');
+  }));
+}
+
 function setupHelpSupport() {
   const askButton = document.getElementById('openHelpAssistantBtn');
   const viewAllButton = document.getElementById('viewAllHelpChatsBtn');
+  const messageArchiveButton = document.getElementById('openMessageArchiveBtn');
   const ticketNumberInput = document.getElementById('trackTicketNumberInput');
   const trackTicketButton = document.getElementById('trackTicketBtn');
   const ticketLookupStatus = document.getElementById('ticketLookupStatus');
   if (askButton) askButton.addEventListener('click', openHelpAssistantChat);
   if (viewAllButton) viewAllButton.addEventListener('click', openAllHelpChats);
+  if (messageArchiveButton) messageArchiveButton.addEventListener('click', openMessageArchive);
   const trackTicket = async () => {
     const ticketNumber = ticketNumberInput ? ticketNumberInput.value.trim().toUpperCase() : '';
     if (!/^KM-\d{6}$/.test(ticketNumber)) {
@@ -3039,6 +3754,7 @@ function initProfilePage() {
   const lastSeenEl = document.getElementById('profileLastSeen');
   const phoneVerificationEl = document.getElementById('profilePhoneVerification');
   const trustScoreEl = document.getElementById('profileTrustScore');
+  const recentFeedbackEl = document.getElementById('profileRecentFeedbacks');
   const serviceCountBadge = document.getElementById('serviceCountBadge');
   const jobCountBadge = document.getElementById('jobCountBadge');
   const postCountBadge = document.getElementById('postCountBadge');
@@ -3051,6 +3767,22 @@ function initProfilePage() {
   const emailVerificationPanel = document.getElementById('emailVerificationPanel');
   const verifyEmailBtn = document.getElementById('verifyEmailBtn');
   const emailVerificationStatus = document.getElementById('emailVerificationStatus');
+  const proofKindSelect = document.getElementById('proofKindSelect');
+  const proofCaptionInput = document.getElementById('proofCaptionInput');
+  const proofLocationInput = document.getElementById('proofLocationInput');
+  const proofFileInput = document.getElementById('shopWorkPhotoInput');
+  const cameraVideo = document.getElementById('shopWorkCameraPreview');
+  const cameraCanvas = document.getElementById('shopWorkPhotoCanvas');
+  const cameraPlaceholder = document.getElementById('proofCameraPlaceholder');
+  const cameraFallback = document.getElementById('proofCameraFallback');
+  const startCameraBtn = document.getElementById('startShopWorkCameraBtn');
+  const captureCameraBtn = document.getElementById('captureShopWorkPhotoBtn');
+  const proofStatus = document.getElementById('shopWorkPhotoStatus');
+  const proofGallery = document.getElementById('profileProofGallery');
+  const proofStatusBadge = document.getElementById('profileProofStatusBadge');
+  const proofCount = document.getElementById('profileProofCount');
+  let emailOtpEnabled = true;
+  let cameraStream = null;
 
   function normalizePhone(phone) {
     return String(phone || '').replace(/[\s()-]/g, '');
@@ -3071,9 +3803,11 @@ function initProfilePage() {
       if (wasEnabled) speakVoiceAssistant('Voice responses are now off.');
       localStorage.setItem('karyamitraVoiceResponses', enabled ? 'on' : 'off');
       user.voiceEnabled = enabled;
-      localStorage.setItem('karyamitraUser', JSON.stringify(user));
+      storeCurrentUser(user);
       updateVoiceResponseToggle();
+      if (enabled) speakVoiceAssistant('Voice responses are now on.');
       if (preferencesStatus) preferencesStatus.textContent = 'Saving voice preference...';
+      voiceResponseToggle.disabled = true;
       const result = await saveProfileUpdates({ voiceEnabled: enabled });
       if (result && result.success) {
         Object.assign(user, result.user);
@@ -3081,7 +3815,7 @@ function initProfilePage() {
       } else if (preferencesStatus) {
         preferencesStatus.textContent = (result && result.error) || 'Voice preference could not be synced to your profile.';
       }
-      if (enabled) speakVoiceAssistant('Voice responses are now on.');
+      voiceResponseToggle.disabled = false;
     });
   }
 
@@ -3108,6 +3842,7 @@ function initProfilePage() {
     if (languageSelect) languageSelect.value = user.language || 'en-US';
     updateVoiceResponseToggle();
     applyProfileVerification(user);
+    renderRecentFeedbacks(data.recentFeedbacks || []);
     localStorage.setItem('karyamitraUser', JSON.stringify(user));
     return user;
   }
@@ -3127,6 +3862,24 @@ function initProfilePage() {
     return data;
   }
 
+  function bindProfileHistoryDeleteButtons() {
+    document.querySelectorAll('.profile-history-delete-btn').forEach(button => {
+      button.addEventListener('click', async () => {
+        if (!confirm('Delete this listing permanently?')) return;
+        button.disabled = true;
+        try {
+          await deleteOwnedListingFromUi(button.dataset.type, button.dataset.id, user.email);
+          const row = button.closest('.profile-history-listing');
+          if (row) row.remove();
+          await loadProfileCounts();
+        } catch (error) {
+          button.disabled = false;
+          alert(error.message);
+        }
+      });
+    });
+  }
+
   loadProfileCounts();
   window.addEventListener('focus', loadProfileCounts);
   document.addEventListener('visibilitychange', () => {
@@ -3137,6 +3890,212 @@ function initProfilePage() {
   if (emailEl) emailEl.textContent = user.email;
   if (phoneEl) phoneEl.textContent = user.phone || 'Not provided';
   if (avatarEl) avatarEl.textContent = user.name ? user.name.trim().charAt(0).toUpperCase() : 'M';
+  if (proofLocationInput) proofLocationInput.value = localStorage.getItem('karyamitraLocation') || user.location || '';
+
+  async function loadShopWorkProofs() {
+    if (!proofGallery) return;
+    if (!user.email) {
+      proofGallery.innerHTML = '<p class="tool-copy">Sign in to manage your Shop/Work photos.</p>';
+      return;
+    }
+    const data = await fetchJson('/listings/owner-proofs?email=' + encodeURIComponent(user.email));
+    if (!data || !data.success) {
+      proofGallery.innerHTML = `<p class="tool-copy">${escapeHtml((data && data.error) || 'Your photos could not be loaded.')}</p>`;
+      return;
+    }
+    const intro = data.intro || {};
+    const proofs = Array.isArray(intro.proofs) ? intro.proofs : [];
+    if (proofCount) proofCount.textContent = proofs.length + ' / 4 photos';
+    const liveCameraVerified = proofs.some(proof => proof.captureSource === 'live_camera');
+    if (proofStatusBadge) proofStatusBadge.textContent = intro.verificationStatus === 'verified'
+      ? liveCameraVerified ? '✔ Live Camera Verified · Shop/Work Verified' : '✔ Shop/Work Verified'
+      : intro.verificationStatus === 'pending' && proofs.length ? '📸 Photo Added · Pending review'
+        : proofs.length ? 'Photos added · Not verified' : 'No photos added';
+    proofGallery.innerHTML = proofs.length
+      ? proofs.map(proof => `
+          <article class="profile-proof-item">
+            <img src="${escapeHtml(proof.imageData)}" alt="${escapeHtml(proof.caption || proof.kind || 'Shop or work photo')}" />
+            <div class="profile-proof-copy">
+              <strong>${escapeHtml(proof.caption || proof.kind || 'Shop/Work photo')}</strong>
+              <span>${escapeHtml(proof.location || 'Location not provided')}</span>
+              <small>${escapeHtml(formatFullDateTime(proof.capturedAt))}</small>
+            </div>
+            <button type="button" class="outline-btn sm-btn proof-delete-btn" data-proof-id="${escapeHtml(proof.id)}">🗑️ Delete</button>
+          </article>`).join('')
+      : '<p class="tool-copy">No Shop/Work photos yet. Add a real photo to start verification.</p>';
+  }
+
+  loadShopWorkProofs();
+
+  function stopShopWorkCamera() {
+    if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+    if (cameraVideo) {
+      cameraVideo.srcObject = null;
+      cameraVideo.hidden = true;
+    }
+    if (captureCameraBtn) captureCameraBtn.disabled = true;
+    if (startCameraBtn) startCameraBtn.textContent = 'Start Live Camera';
+    if (cameraPlaceholder) {
+      cameraPlaceholder.hidden = false;
+      cameraPlaceholder.textContent = 'Start your camera to capture a live photo.';
+    }
+  }
+
+  function drawImageToProofCanvas(source, width, height) {
+    const scale = Math.min(1, 800 / Math.max(width, height));
+    cameraCanvas.width = Math.max(1, Math.round(width * scale));
+    cameraCanvas.height = Math.max(1, Math.round(height * scale));
+    const context = cameraCanvas.getContext('2d');
+    if (!context) throw new Error('Photo compression is not available in this browser.');
+    context.drawImage(source, 0, 0, cameraCanvas.width, cameraCanvas.height);
+  }
+
+  function canvasToJpegBlob() {
+    return new Promise((resolve, reject) => {
+      cameraCanvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('The photo could not be compressed.')), 'image/jpeg', 0.72);
+    });
+  }
+
+  async function uploadCapturedProof(blob, captureSource) {
+    if (!user.email) throw new Error('Sign in before saving a Shop/Work photo.');
+    if (blob.size > 400 * 1024) throw new Error('This photo is still over 400 KB. Move closer or capture a smaller image.');
+    if (proofStatus) proofStatus.textContent = 'Saving captured photo...';
+    const imageData = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('The compressed photo could not be read.'));
+      reader.readAsDataURL(blob);
+    });
+    const result = await fetchJson('/user/proofs', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: user.email,
+        kind: proofKindSelect ? proofKindSelect.value : 'other',
+        caption: proofCaptionInput ? proofCaptionInput.value.trim() : '',
+        location: proofLocationInput ? proofLocationInput.value.trim() : '',
+        capturedAt: new Date().toISOString(),
+        captureSource,
+        imageData
+      })
+    });
+    if (!result || !result.success) throw new Error((result && result.error) || 'The photo could not be uploaded.');
+    Object.assign(user, result.user || {});
+    storeCurrentUser(user);
+    if (proofCaptionInput) proofCaptionInput.value = '';
+    if (proofStatus) proofStatus.textContent = captureSource === 'live_camera'
+      ? 'Live photo saved and verified.'
+      : 'Photo saved. Live camera capture is required for immediate verification.';
+    await loadShopWorkProofs();
+  }
+
+  async function captureFallbackFile(file) {
+    if (!file || !file.type.startsWith('image/')) {
+      if (proofStatus) proofStatus.textContent = 'Choose an image from your device camera.';
+      return;
+    }
+    if (proofFileInput) proofFileInput.disabled = true;
+    try {
+      if (proofStatus) proofStatus.textContent = 'Compressing camera photo...';
+      const objectUrl = URL.createObjectURL(file);
+      const image = new Image();
+      image.src = objectUrl;
+      try {
+        await new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = () => reject(new Error('The selected camera photo could not be opened.'));
+        });
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+      drawImageToProofCanvas(image, image.naturalWidth, image.naturalHeight);
+      await uploadCapturedProof(await canvasToJpegBlob(), 'fallback_camera');
+      if (proofFileInput) proofFileInput.value = '';
+    } catch (error) {
+      if (proofStatus) proofStatus.textContent = error.message;
+    } finally {
+      if (proofFileInput) proofFileInput.disabled = false;
+    }
+  }
+
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+    if (cameraFallback) cameraFallback.classList.remove('hidden');
+    if (startCameraBtn) startCameraBtn.disabled = true;
+    if (cameraPlaceholder) cameraPlaceholder.textContent = 'In-app camera is not supported here. Use the device camera fallback.';
+  }
+  if (startCameraBtn) startCameraBtn.addEventListener('click', async () => {
+    if (cameraStream) {
+      stopShopWorkCamera();
+      return;
+    }
+    startCameraBtn.disabled = true;
+    if (proofStatus) proofStatus.textContent = 'Opening the rear camera...';
+    try {
+      const cameraRequest = navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      let timeoutId;
+      try {
+        cameraStream = await Promise.race([
+          cameraRequest,
+          new Promise((resolve, reject) => {
+            timeoutId = window.setTimeout(() => reject(new Error('Camera permission timed out')), 7000);
+          })
+        ]);
+      } catch (error) {
+        cameraRequest.then(stream => stream.getTracks().forEach(track => track.stop())).catch(() => {});
+        throw error;
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+      cameraVideo.srcObject = cameraStream;
+      cameraVideo.hidden = false;
+      await cameraVideo.play();
+      if (cameraPlaceholder) cameraPlaceholder.hidden = true;
+      if (captureCameraBtn) captureCameraBtn.disabled = false;
+      startCameraBtn.textContent = 'Stop Camera';
+      if (proofStatus) proofStatus.textContent = 'Camera ready. Capture a live photo to verify your profile.';
+    } catch (error) {
+      stopShopWorkCamera();
+      if (cameraFallback) cameraFallback.classList.remove('hidden');
+      if (proofStatus) proofStatus.textContent = 'Camera could not start: ' + (error.message || 'permission unavailable') + '. You can use device camera capture instead.';
+    } finally {
+      if (startCameraBtn) startCameraBtn.disabled = false;
+    }
+  });
+  if (captureCameraBtn) captureCameraBtn.addEventListener('click', async () => {
+    if (!cameraVideo || !cameraVideo.videoWidth || !cameraVideo.videoHeight || !cameraStream) {
+      if (proofStatus) proofStatus.textContent = 'Wait for the camera preview before capturing.';
+      return;
+    }
+    captureCameraBtn.disabled = true;
+    try {
+      drawImageToProofCanvas(cameraVideo, cameraVideo.videoWidth, cameraVideo.videoHeight);
+      await uploadCapturedProof(await canvasToJpegBlob(), 'live_camera');
+    } catch (error) {
+      if (proofStatus) proofStatus.textContent = error.message;
+    } finally {
+      if (captureCameraBtn) captureCameraBtn.disabled = !cameraStream;
+    }
+  });
+  if (proofFileInput) proofFileInput.addEventListener('change', () => {
+    captureFallbackFile(proofFileInput.files && proofFileInput.files[0]);
+  });
+  window.addEventListener('pagehide', stopShopWorkCamera);
+  if (proofGallery) proofGallery.addEventListener('click', async event => {
+    const button = event.target.closest('.proof-delete-btn');
+    if (!button) return;
+    button.disabled = true;
+    const result = await fetchJson('/user/proofs/' + encodeURIComponent(button.dataset.proofId), {
+      method: 'DELETE',
+      body: JSON.stringify({ email: user.email })
+    });
+    if (!result || !result.success) {
+      button.disabled = false;
+      if (proofStatus) proofStatus.textContent = (result && result.error) || 'The photo could not be deleted.';
+      return;
+    }
+    if (proofStatus) proofStatus.textContent = 'Photo deleted.';
+    await loadShopWorkProofs();
+  });
 
   function applyProfileVerification(profile) {
     const emailIsVerified = profile.emailVerified === undefined
@@ -3148,7 +4107,7 @@ function initProfilePage() {
       verificationBadge.textContent = isVerified ? '✔ Verified Member' : 'Not Verified yet';
       verificationBadge.classList.toggle('is-unverified', !isVerified);
     }
-    if (emailVerificationPanel) emailVerificationPanel.classList.toggle('hidden', emailIsVerified);
+    if (emailVerificationPanel) emailVerificationPanel.classList.toggle('hidden', !emailOtpEnabled || emailIsVerified);
     if (statusEl) statusEl.textContent = profile.active ? 'Active member' : 'Account inactive';
     if (statusSummaryEl) statusSummaryEl.textContent = formatLastSeen(profile.lastLoginAt);
     if (lastSeenEl) lastSeenEl.textContent = formatLastSeen(profile.lastLoginAt);
@@ -3165,8 +4124,26 @@ function initProfilePage() {
       : 'Not available yet';
   }
 
+  function renderRecentFeedbacks(feedbacks) {
+    if (!recentFeedbackEl) return;
+    const recent = feedbacks.slice(0, 3);
+    recentFeedbackEl.innerHTML = recent.length
+      ? recent.map(feedback => `
+          <article class="profile-review">
+            <div><strong>${escapeHtml(feedback.authorName || 'Member')}</strong><span aria-label="${Number(feedback.rating)} out of 5 stars">${'★'.repeat(Math.max(0, Math.min(5, Number(feedback.rating) || 0)))}</span></div>
+            ${feedback.comment ? `<p>${escapeHtml(String(feedback.comment).slice(0, 240))}</p>` : ''}
+            <small>${escapeHtml(formatFullDateTime(feedback.createdAt))}</small>
+          </article>`).join('')
+      : '<p class="tool-copy">No written reviews yet.</p>';
+  }
+
   if (phoneInput) phoneInput.value = user.phone || '';
   applyProfileVerification(user);
+  fetchJson('/health').then(health => {
+    if (!health || typeof health.emailOtpEnabled !== 'boolean') return;
+    emailOtpEnabled = health.emailOtpEnabled;
+    applyProfileVerification(user);
+  });
   if (verifyEmailBtn) verifyEmailBtn.addEventListener('click', () => {
     if (!user.email) {
       if (emailVerificationStatus) emailVerificationStatus.textContent = 'Sign in to verify your email address.';
@@ -3226,6 +4203,7 @@ function initProfilePage() {
   if (myJobs) {
     myJobs.addEventListener('click', async () => {
       const data = await loadProfileCounts();
+      if (!data) return alert('Account history is unavailable right now. Please try again.');
       const list = (data && data.myJobs) ? data.myJobs : [];
       const applications = (data && data.myApplications) ? data.myApplications : [];
       
@@ -3236,14 +4214,15 @@ function initProfilePage() {
       list.forEach(j => {
         const isFulfilled = j.status === 'fulfilled';
         modalContent += `
-          <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
+          <div class="profile-history-listing" style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <strong style="font-size: 1rem; color: var(--text-main);">${escapeHtml(j.title)}</strong>
-              <span style="font-size: 0.76rem; font-weight: 800; padding: 0.2rem 0.55rem; border-radius: 999px; ${isFulfilled ? 'background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0;' : 'background: #eef2ff; color: #4f46e5; border: 1px solid #c7d2fe;'}">
+              <span style="font-size: 0.76rem; font-weight: 800; padding: 0.2rem 0.55rem; border-radius: 999px; ${isFulfilled ? 'background: #eff6ff; color: #0b4ec4; border: 1px solid #bfdbfe;' : 'background: #eff6ff; color: #0b4ec4; border: 1px solid #bfdbfe;'}">
                 ${isFulfilled ? '✅ HELPER FOUND (CLOSED)' : '🟢 ACTIVE LISTING'}
               </span>
             </div>
             <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">${escapeHtml(j.salary || '')} • ${escapeHtml(j.location || '')} • ${escapeHtml(formatActivityTime(j.createdAt))} ${j.closedAt ? '• Closed on ' + escapeHtml(j.closedAt) : ''}</p>
+            <button type="button" class="outline-btn sm-btn profile-history-delete-btn" data-type="job" data-id="${Number(j.id)}">🗑️ Delete</button>
           </div>
         `;
       });
@@ -3258,12 +4237,14 @@ function initProfilePage() {
       modalContent += '</div>';
 
       showCustomModal('💼 My Jobs & Applications', modalContent);
+      bindProfileHistoryDeleteButtons();
     });
   }
 
   if (myReqs) {
     myReqs.addEventListener('click', async () => {
       const data = await loadProfileCounts();
+      if (!data) return alert('Account history is unavailable right now. Please try again.');
       const list = (data && data.myServices) ? data.myServices : [];
       const bookings = (data && data.myBookings) ? data.myBookings : [];
       
@@ -3281,27 +4262,27 @@ function initProfilePage() {
       });
       list.forEach(s => {
         modalContent += `
-          <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
+          <div class="profile-history-listing" style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
             <div style="display: flex; justify-content: space-between; align-items: flex-start;">
               <strong style="font-size: 1rem; color: var(--text-main);">${escapeHtml(s.icon || '🛠️')} ${escapeHtml(s.title)}</strong>
               <span class="owner-pill">ACTIVE WORK PROFILE</span>
             </div>
             <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">${escapeHtml(s.category)} • ${escapeHtml(s.price || 'Standard')} • ${escapeHtml(s.phone || 'Phone not provided')} • ${escapeHtml(formatActivityTime(s.createdAt))}</p>
-            <div style="margin-top: 0.4rem;">
-              <button class="outline-btn sm-btn" onclick="deleteServiceDirect(${Number(s.id)})" style="color: #dc2626; border-color: #fecaca; background: #fef2f2;">🗑️ Delete Work Profile</button>
-            </div>
+            <button type="button" class="outline-btn sm-btn profile-history-delete-btn" data-type="service" data-id="${Number(s.id)}">🗑️ Delete</button>
           </div>
         `;
       });
       modalContent += '</div>';
 
       showCustomModal('📋 My Service Requests & Profiles', modalContent);
+      bindProfileHistoryDeleteButtons();
     });
   }
 
   if (myPosts) {
     myPosts.addEventListener('click', async () => {
       const data = await loadProfileCounts();
+      if (!data) return alert('Account history is unavailable right now. Please try again.');
       const list = (data && data.myPosts) ? data.myPosts : [];
       
       let modalContent = '<div style="display: grid; gap: 0.85rem;">';
@@ -3310,13 +4291,14 @@ function initProfilePage() {
       } else {
         list.forEach(p => {
           modalContent += `
-            <div style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
+            <div class="profile-history-listing" style="background: var(--surface-subtle); border: 1.5px solid var(--surface-border); border-radius: 14px; padding: 1rem; display: grid; gap: 0.35rem;">
               <div style="display: flex; justify-content: space-between; align-items: flex-start;">
                 <strong style="font-size: 1rem; color: var(--text-main);">${escapeHtml(p.title)}</strong>
                 <span class="post-label">${escapeHtml(p.category || 'COMMUNITY')}</span>
               </div>
               <p style="font-size: 0.84rem; color: var(--text-muted); margin: 0;">${escapeHtml(p.detail || '')}</p>
               <span style="font-size: 0.76rem; color: var(--text-light);">Posted ${escapeHtml(formatActivityTime(p.createdAt))}</span>
+              <button type="button" class="outline-btn sm-btn profile-history-delete-btn" data-type="community" data-id="${Number(p.id)}">🗑️ Delete</button>
             </div>
           `;
         });
@@ -3324,6 +4306,7 @@ function initProfilePage() {
       modalContent += '</div>';
 
       showCustomModal('💬 My Community Posts', modalContent);
+      bindProfileHistoryDeleteButtons();
     });
   }
 
@@ -3499,6 +4482,7 @@ function setupInteractivePostModal() {
   const communityForm = document.getElementById('communityFormView');
 
   if (!openBtn || !modal) return;
+  setupDynamicPostCategoryOptions();
 
   openBtn.addEventListener('click', () => {
     resetPostModal();
@@ -3527,7 +4511,7 @@ function setupInteractivePostModal() {
   if (selectCommunityBtn) selectCommunityBtn.addEventListener('click', () => openPostForm('community'));
 
   const user = getCurrentUser();
-  const curLoc = localStorage.getItem('karyamitraLocation') || 'Hyderabad, Telangana';
+  const curLoc = localStorage.getItem('karyamitraLocation') || user.location || '';
 
   if (document.getElementById('jobPosterNameInput')) document.getElementById('jobPosterNameInput').value = user.name || '';
   if (document.getElementById('jobPhoneInput')) document.getElementById('jobPhoneInput').value = user.phone || '';
@@ -3546,6 +4530,7 @@ function setupInteractivePostModal() {
       e.preventDefault();
       const payload = {
         type: 'job',
+        category: document.getElementById('jobCategoryInput')?.value.trim() || '',
         title: document.getElementById('jobTitleInput').value.trim(),
         salary: document.getElementById('jobSalaryInput').value.trim(),
         timing: document.getElementById('jobTimingInput').value.trim(),
@@ -3641,7 +4626,7 @@ function resetPostModal() {
   if (communityForm) communityForm.classList.add('hidden');
 }
 
-function openPostForm(type) {
+function openPostForm(type, category) {
   const modal = document.getElementById('createPostModal');
   const selectView = document.getElementById('postTypeSelectView');
   const jobForm = document.getElementById('jobFormView');
@@ -3657,4 +4642,11 @@ function openPostForm(type) {
   if (type === 'job' && jobForm) jobForm.classList.remove('hidden');
   if (type === 'service' && serviceForm) serviceForm.classList.remove('hidden');
   if (type === 'community' && communityForm) communityForm.classList.remove('hidden');
+  if (category) {
+    const categoryInputId = type === 'job'
+      ? 'jobCategoryInput'
+      : type === 'service' ? 'serviceCategorySelect' : 'communityCategorySelect';
+    const categoryInput = document.getElementById(categoryInputId);
+    if (categoryInput) categoryInput.value = category;
+  }
 }
