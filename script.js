@@ -922,18 +922,22 @@ async function loadRecentHelpHistory() {
   const user = getCurrentUser();
   const list = document.getElementById('recentHelpHistoryList');
   const status = document.getElementById('recentHelpHistoryStatus');
+  const summary = document.getElementById('recentHelpSummary');
   if (!list) return;
   if (!user.email) {
     list.innerHTML = '<p class="tool-copy">Sign in to see your recent help chats and support tickets.</p>';
+    if (summary) summary.textContent = 'Sign in to track';
     return;
   }
   if (status) status.textContent = 'Loading...';
+  if (summary) summary.textContent = 'Loading…';
   let entries;
   try {
     entries = await loadHelpHistoryData(user.email);
   } catch (error) {
     if (status) status.textContent = 'Unable to refresh';
     list.innerHTML = '<p class="tool-copy">Recent help history could not be loaded. Please try again.</p>';
+    if (summary) summary.textContent = 'Unavailable';
     return;
   }
   const recentEntry = entries[0];
@@ -941,6 +945,14 @@ async function loadRecentHelpHistory() {
     ? renderHelpHistoryEntry(recentEntry, 0)
     : '<p class="tool-copy">No recent help chats or support tickets yet.</p>';
   if (status) status.textContent = recentEntry ? '' : 'No recent activity';
+  if (summary) {
+    if (!recentEntry) summary.textContent = 'No recent chats';
+    else if (recentEntry.type === 'ticket') {
+      const ticket = recentEntry.ticket;
+      const number = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
+      summary.textContent = number + ' · ' + (ticket.status || 'Open');
+    } else summary.textContent = 'AI chat available';
+  }
   list.querySelectorAll('.recent-help-entry').forEach(button => button.addEventListener('click', () => {
     if (button.dataset.historyType === 'ticket') {
       openSupportTicketChat(button.dataset.ticketNumber);
@@ -1511,6 +1523,110 @@ function getListingTrustBadges(listing) {
     badges.push('<span class="listing-trust-badge listing-trust-badge-pending">📸 Photo Added</span>');
   }
   return badges.join('');
+}
+
+function formatRupeeAmount(value) {
+  const amount = String(value || '').trim();
+  if (!amount || !/\d/.test(amount)) return amount || 'Price not specified';
+  if (/^₹/.test(amount)) return amount;
+  if (/^(?:rs\.?|inr)\s*/i.test(amount)) return '₹' + amount.replace(/^(?:rs\.?|inr)\s*/i, '');
+  return '₹' + amount;
+}
+
+function openListingDetailsModal(card, listing, type) {
+  let modal = document.getElementById('listingDetailsModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'listingDetailsModal';
+    modal.className = 'listing-details-overlay';
+    modal.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(modal);
+  }
+
+  const owned = isItemOwned(listing);
+  const posterName = type === 'job' ? listing.contactName
+    : type === 'service' ? listing.providerName : listing.contactName;
+  const description = type === 'community' ? (listing.detail || listing.content || '')
+    : (listing.description || '');
+  const amount = type === 'job' ? formatRupeeAmount(listing.salary)
+    : type === 'service' ? formatRupeeAmount(listing.price) : '';
+  const actions = type === 'job'
+    ? owned ? [['helper-found-btn', '✅ Found Helper'], ['delete-job-btn', 'Delete']]
+      : [['apply-btn', 'Apply'], ['call-employer-btn', 'Call'], ['message-listing-btn', 'Message'], ['report-listing-btn', 'Report']]
+    : type === 'service'
+      ? owned ? [['delete-profile-btn', 'Delete']]
+        : [['call-pro-btn', 'Call'], ['message-listing-btn', 'Message'], ['book-pro-btn', 'Book'], ['report-listing-btn', 'Report']]
+      : owned ? [['delete-post-btn', 'Delete']]
+        : [['helpful-btn', 'Helpful'], ['reply-btn', 'Reply'], ['call-btn', 'Call'], ['message-listing-btn', 'Message'], ['report-listing-btn', 'Report']];
+  const actionButtons = actions.map(([className, label]) => card.querySelector('.' + className)
+    ? `<button type="button" class="outline-btn sm-btn listing-detail-action" data-proxy-action="${className}">${label}</button>`
+    : '').join('');
+  const introButton = card.querySelector('.owner-intro-btn');
+
+  modal.innerHTML = `
+    <section class="listing-details-card" role="dialog" aria-modal="true" aria-labelledby="listingDetailsTitle" tabindex="-1">
+      <header class="listing-details-header">
+        <div><p class="eyebrow">${escapeHtml(listing.category || 'Listing')}</p><h2 id="listingDetailsTitle">${escapeHtml(listing.title || 'Listing details')}</h2></div>
+        <button type="button" class="icon-btn listing-details-close" aria-label="Close listing details">×</button>
+      </header>
+      ${amount ? `<p class="listing-details-price">${escapeHtml(amount)}</p>` : ''}
+      <p class="listing-details-description">${escapeHtml(description || 'No description provided.')}</p>
+      <div class="listing-details-meta">
+        <span><strong>Posted by</strong> ${escapeHtml(posterName || 'Community member')}</span>
+        <span><strong>Locality</strong> ${escapeHtml(listing.location || 'Not specified')}</span>
+        ${type === 'job' && listing.timing ? `<span><strong>Timing</strong> ${escapeHtml(listing.timing)}</span>` : ''}
+        <span><strong>Posted</strong> ${escapeHtml(formatActivityTime(listing.createdAt))}</span>
+      </div>
+      <div class="listing-details-trust">${getListingTrustBadges(listing) || '<span class="listing-trust-badge">No verification badges</span>'}</div>
+      ${listing.ownerEmail ? '<button type="button" class="outline-btn sm-btn listing-details-photos">View Shop/Work Photos</button>' : ''}
+      <div class="listing-details-actions">${actionButtons}</div>
+    </section>`;
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden', 'false');
+
+  const close = () => {
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+  };
+  modal.querySelector('.listing-details-close').addEventListener('click', close);
+  modal.onclick = event => {
+    if (event.target === modal) close();
+  };
+  modal.querySelectorAll('[data-proxy-action]').forEach(button => {
+    button.addEventListener('click', () => {
+      const source = card.querySelector('.' + button.dataset.proxyAction);
+      close();
+      if (source) source.click();
+    });
+  });
+  const photosButton = modal.querySelector('.listing-details-photos');
+  if (photosButton) {
+    photosButton.addEventListener('click', () => {
+      close();
+      if (introButton) introButton.click();
+      else openOwnerIntroduction(listing.ownerEmail);
+    });
+  }
+  modal.querySelector('.listing-details-card').focus();
+  modal.onkeydown = event => {
+    if (event.key === 'Escape') close();
+  };
+}
+
+function attachListingDetails(card, listing, type) {
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-haspopup', 'dialog');
+  card.setAttribute('aria-label', 'View details for ' + (listing.title || 'listing'));
+  card.addEventListener('click', event => {
+    if (event.target.closest('button, a, input, select, textarea')) return;
+    openListingDetailsModal(card, listing, type);
+  });
+  card.addEventListener('keydown', event => {
+    if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    openListingDetailsModal(card, listing, type);
+  });
 }
 
 function hasOwnerIntroduction(listing) {
@@ -2096,6 +2212,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
   setupHelpSupport();
+  setupLegalModals();
 
   // Page-specific initialization
   if (document.getElementById('authForm')) initAuthPage();
@@ -2107,12 +2224,15 @@ document.addEventListener('DOMContentLoaded', () => {
   loadStaticPageCatalogs();
   if (document.getElementById('helpChatPage')) initHelpPage();
   if (document.getElementById('statsTotalUsers')) loadPlatformStats();
-  startVisibleFeedRefresh();
 });
 
 async function loadPlatformStats() {
   const data = await fetchJson('/stats');
-  if (!data || !data.success) return;
+  const summary = document.getElementById('profileLiveStatsSummary');
+  if (!data || !data.success) {
+    if (summary) summary.textContent = 'Stats unavailable';
+    return;
+  }
   document.getElementById('statsTotalUsers').textContent = data.totalUsers;
   document.getElementById('statsActiveJobs').textContent = data.activeJobs;
   document.getElementById('statsActiveServices').textContent = data.activeServices;
@@ -2120,41 +2240,50 @@ async function loadPlatformStats() {
   document.getElementById('statsAverageRating').textContent = data.avgRating === null
     ? '—'
     : Number(data.avgRating).toFixed(1) + '★';
+  if (summary) {
+    const listingCount = Number(data.activeJobs || 0) + Number(data.activeServices || 0) + Number(data.totalPosts || 0);
+    summary.textContent = data.totalUsers + ' members · ' + listingCount + ' listings';
+  }
 }
 
-function startVisibleFeedRefresh() {
-  const hasHomeFeed = Boolean(document.getElementById('homeJobsGrid'));
-  const hasServicesFeed = Boolean(document.getElementById('servicesListGrid'));
-  const hasWorkFeed = Boolean(document.getElementById('workJobsGrid'));
-  const hasCommunityFeed = Boolean(document.getElementById('communityFeedList'));
-  if (!hasHomeFeed && !hasServicesFeed && !hasWorkFeed && !hasCommunityFeed) return;
-
-  const refresh = () => {
-    if (document.hidden) return;
-    if (hasHomeFeed) {
-      const query = document.getElementById('globalSearchInput')?.value.trim();
-      if (query) triggerHomeSearch(query);
-      else initHomePage();
-    }
-    if (hasServicesFeed) {
-      const query = document.getElementById('serviceSearchInput')?.value.trim();
-      if (query) triggerServiceSearch(query);
-      else initServicesPage();
-    }
-    if (hasWorkFeed) {
-      const query = document.getElementById('workSearchInput')?.value.trim();
-      if (query) triggerWorkSearch(query);
-      else initWorkPage();
-    }
-    if (hasCommunityFeed) {
-      const query = document.getElementById('communitySearchInput')?.value.trim();
-      if (query) triggerCommunitySearch(query);
-      else initCommunityPage();
+function setupLegalModals() {
+  const legalContent = {
+    terms: {
+      title: 'Terms of Service',
+      content: `<div class="legal-modal-copy">
+        <p>KaryaMitra helps people discover local jobs, services, and community notices. By using the platform, you agree to provide accurate account and listing information and to use the service lawfully and respectfully.</p>
+        <h3>Listings and interactions</h3>
+        <p>You are responsible for your listings, messages, applications, bookings, and replies. Do not post unlawful, misleading, discriminatory, harassing, or unsafe content. You may report content that concerns you.</p>
+        <h3>Safety and platform limits</h3>
+        <p>KaryaMitra does not guarantee a job, booking, identity, quality of work, or outcome, and is not a party to arrangements between members. Verify people and terms independently. Never pay a fee or deposit to apply for a job.</p>
+        <h3>Account and access</h3>
+        <p>Keep your account details secure. We may restrict access to protect members or enforce these terms. You can contact support through the in-app Help &amp; Support page.</p>
+        <p>These terms apply from the date you accept them and may be updated when platform features or legal requirements change.</p>
+      </div>`
+    },
+    privacy: {
+      title: 'Privacy Policy',
+      content: `<div class="legal-modal-copy">
+        <p>KaryaMitra collects the information you provide, such as your name, email, phone number, location, listings, messages, support requests, and optional shop/work photos.</p>
+        <h3>How information is used</h3>
+        <p>We use this information to create and secure accounts, show relevant local listings, connect members, operate support and moderation, prevent abuse, and improve the service. Listing details you submit are visible to other members as needed to provide the service.</p>
+        <h3>Sharing and retention</h3>
+        <p>We do not sell account information. We share information only as needed to operate the service, respond to lawful requests, or protect members and the platform. Records are retained while needed for these purposes and applicable legal obligations.</p>
+        <h3>Your choices and security</h3>
+        <p>You can manage profile information and optional photos in Profile, and contact support about privacy requests. We use reasonable safeguards, but no online service can promise absolute security.</p>
+        <p>We will update this policy when our data practices or legal obligations change.</p>
+      </div>`
     }
   };
-  window.setInterval(refresh, 15000);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refresh();
+  document.addEventListener('click', event => {
+    const trigger = event.target.closest('[data-legal-open]');
+    if (!trigger) return;
+    event.preventDefault();
+    const legal = legalContent[trigger.dataset.legalOpen];
+    if (legal) showCustomModal(legal.title, legal.content);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') document.getElementById('customHistoryModal')?.classList.remove('open');
   });
 }
 
@@ -2249,7 +2378,7 @@ function setupUserHeader() {
     const hours = new Date().getHours();
     const timeOfDay = hours < 12 ? 'Good morning' : hours < 17 ? 'Good afternoon' : 'Good evening';
     const name = String(user.name || '').trim();
-    greeting.textContent = name ? timeOfDay + ', ' + name + '!' : 'Welcome to KaryaMitra';
+    greeting.textContent = name ? timeOfDay + ', ' + name : 'Welcome to KaryaMitra';
   }
   const lastHeartbeat = Number(localStorage.getItem('karyamitraLastHeartbeat') || 0);
   if (user.email && Date.now() - lastHeartbeat > 60 * 1000) {
@@ -2279,6 +2408,7 @@ function initAuthPage() {
   const authHeading = document.getElementById('authHeading');
   const authDesc = document.getElementById('authSectionDescription');
   const authExtraFields = document.getElementById('authExtraFields');
+  const termsAgreement = document.getElementById('termsAgreement');
   const confirmPasswordGroup = document.getElementById('confirmPasswordGroup');
   const submitBtn = document.getElementById('submitAuthBtn');
   const togglePassBtn = document.getElementById('togglePasswordBtn');
@@ -2289,6 +2419,7 @@ function initAuthPage() {
   const captchaInput = document.getElementById('captchaInput');
   const captchaChallengeId = document.getElementById('captchaChallengeId');
   const refreshCaptchaBtn = document.getElementById('refreshCaptchaBtn');
+  if (termsAgreement) termsAgreement.required = false;
   const authStatus = document.getElementById('authStatus');
   const forgotPasswordControl = document.getElementById('forgotPasswordControl');
   const forgotPasswordBtn = document.getElementById('forgotPasswordBtn');
@@ -2344,6 +2475,7 @@ function initAuthPage() {
         if (authDesc) authDesc.textContent = 'Sign in to explore services, work opportunities, and your local community.';
         if (authExtraFields) authExtraFields.classList.add('hidden');
         if (confirmPasswordGroup) confirmPasswordGroup.classList.add('hidden');
+        if (termsAgreement) termsAgreement.required = false;
         if (forgotPasswordControl) forgotPasswordControl.classList.remove('hidden');
         if (submitBtn) submitBtn.textContent = 'Login to KaryaMitra';
       } else {
@@ -2351,6 +2483,7 @@ function initAuthPage() {
         if (authDesc) authDesc.textContent = 'Join KaryaMitra to find verified services, flexible jobs, and neighborhood help.';
         if (authExtraFields) authExtraFields.classList.remove('hidden');
         if (confirmPasswordGroup) confirmPasswordGroup.classList.remove('hidden');
+        if (termsAgreement) termsAgreement.required = true;
         if (forgotPasswordControl) forgotPasswordControl.classList.add('hidden');
         if (submitBtn) submitBtn.textContent = 'Create My Account';
       }
@@ -2425,6 +2558,11 @@ function initAuthPage() {
           return;
         }
 
+        if (!termsAgreement || !termsAgreement.checked) {
+          showAuthStatus('Please agree to the Terms of Service and Privacy Policy.');
+          return;
+        }
+
         if (password !== confirmPass) {
           showAuthStatus('Passwords do not match. Please re-enter.');
           return;
@@ -2435,7 +2573,14 @@ function initAuthPage() {
 
         const res = await fetchJson('/register', {
           method: 'POST',
-          body: JSON.stringify({ email, password, name: fullName, challengeId: captchaChallengeId.value, challengeAnswer })
+          body: JSON.stringify({
+            email,
+            password,
+            name: fullName,
+            termsAccepted: true,
+            challengeId: captchaChallengeId.value,
+            challengeAnswer
+          })
         });
 
         submitBtn.disabled = false;
@@ -2450,7 +2595,7 @@ function initAuthPage() {
             language: 'en-US',
             voiceEnabled: false
           });
-          window.location.href = 'details.html';
+          window.location.href = 'home.html';
         } else {
           const errorMessage = (res && res.error) || 'Registration failed. Please try again.';
           if (/security code|captcha|challenge/i.test(errorMessage)) {
@@ -2486,7 +2631,7 @@ function initAuthPage() {
             language: (res.user && res.user.language) || 'en-US',
             voiceEnabled: Boolean(res.user && res.user.voiceEnabled === true)
           });
-          window.location.href = 'details.html';
+          window.location.href = 'home.html';
         } else {
           const errorMessage = (res && res.error) || 'Login failed. Please check your details and try again.';
           if (/security code|captcha|challenge/i.test(errorMessage)) {
@@ -2971,7 +3116,6 @@ function handleVoiceCommand(command) {
     { terms: ['reply'], selector: '.reply-btn', message: 'Opening the reply form.' },
     { terms: ['helpful'], selector: '.helpful-btn', message: 'Marking this as helpful.' },
     { terms: ['view all categories', 'show all'], selector: '#browseServiceCatalogBtn, #browseWorkCatalogBtn, #browseCommunityCatalogBtn, #browseHomeCatalogBtn, #browseDetailsCatalogBtn, #browseProfileCatalogBtn', message: 'Opening the category catalog.' },
-    { terms: ['toggle availability', 'go available', 'go unavailable'], selector: '#workerToggleBtn', message: 'Updating your availability.' },
     { terms: ['logout', 'log out', 'sign out'], selector: '#logoutBtn', message: 'Signing you out.' },
     { terms: ['show password'], selector: '#togglePasswordBtn', message: 'Showing the password.' },
     { terms: ['create account', 'sign up'], selector: '.tab[data-tab="create"]', message: 'Opening account creation.' }
@@ -3230,27 +3374,16 @@ function createServiceProviderCard(serv) {
   const card = document.createElement('div');
   card.className = 'provider-card';
   const owned = isItemOwned(serv);
-  const ratingLabel = typeof serv.rating === 'number' ? serv.rating.toFixed(1) : 'Not rated';
-  
   card.innerHTML = `
-    <div>
-      <div class="provider-top">
-        <span class="provider-category-badge">${getCategoryIconSvg(serv.category || 'Service')} ${escapeHtml(serv.category || 'Service')}</span>
-        ${renderLocationMatchPill(serv)}
-        ${owned ? '<span class="owner-pill">👑 YOUR WORK PROFILE</span>' : ''}
-        <span class="provider-price">${escapeHtml(serv.price || 'Price not specified')}</span>
+    <div class="listing-card-summary">
+      <div class="listing-card-heading">
+        <span class="listing-category-pill">${escapeHtml(serv.category || 'Service')}</span>
+        <span class="provider-price">${escapeHtml(formatRupeeAmount(serv.price))}</span>
       </div>
-      <h3 style="font-size: 1.15rem; font-weight: 800; color: var(--text-main); margin: 0.5rem 0 0.25rem;">${escapeHtml(serv.title)}</h3>
-      <p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.45; margin: 0 0 0.5rem;">${escapeHtml(serv.description)}</p>
-      <p style="font-size: 0.76rem; color: var(--text-light); margin: 0 0 0.5rem;">Posted ${escapeHtml(formatActivityTime(serv.createdAt))}</p>
-      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem;">
-        ${serv.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(serv.phone)}</span>` : ''}
-        <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(serv.providerName || 'Service provider')}</span>
-        ${getListingTrustBadges(serv)}
-        <span style="font-size: 0.82rem; color: #ff6b00; font-weight: 700;">⭐ ${ratingLabel}</span>
-      </div>
+      <h3>${escapeHtml(serv.title || serv.providerName || 'Local service')}</h3>
+      <p class="listing-card-meta">Posted ${escapeHtml(formatActivityTime(serv.createdAt))}<span>Tap for details</span></p>
     </div>
-    <div style="display: flex; gap: 0.6rem; margin-top: 0.4rem; flex-wrap: wrap;">
+    <div class="listing-card-actions-hidden">
       ${renderOwnerIntroductionButton(serv)}
       ${owned ? `
         <button class="outline-btn sm-btn delete-profile-btn" type="button" style="color: #ff6b00; border-color: #fed7aa; background: #fff7ed;">
@@ -3264,6 +3397,7 @@ function createServiceProviderCard(serv) {
       `}
     </div>
   `;
+  attachListingDetails(card, serv, 'service');
   attachListingSafetyActions(card, serv, 'service');
 
   if (owned) {
@@ -3318,67 +3452,6 @@ function createServiceProviderCard(serv) {
 async function initWorkPage() {
   const grid = document.getElementById('workJobsGrid');
   const countBadge = document.getElementById('jobsCountBadge');
-  const toggle = document.getElementById('workerToggleBtn');
-
-  if (toggle) {
-    const status = document.getElementById('workerAvailabilityStatus');
-    const user = getCurrentUser();
-    let availabilityChanged = false;
-    const setAvailability = available => {
-      toggle.classList.toggle('active', available);
-      toggle.setAttribute('aria-pressed', available ? 'true' : 'false');
-    };
-    setAvailability(user.workerAvailable === true);
-    toggle.disabled = !user.email || toggle.dataset.saving === 'true';
-    if (status && !user.email) status.textContent = 'Sign in to manage your work availability.';
-    if (!toggle.dataset.listenerAttached) {
-      toggle.addEventListener('click', async () => {
-        const currentUser = getCurrentUser();
-        if (!currentUser.email) return;
-        availabilityChanged = true;
-        const previousValue = currentUser.workerAvailable === true;
-        const nextValue = !previousValue;
-        currentUser.workerAvailable = nextValue;
-        storeCurrentUser(currentUser);
-        setAvailability(nextValue);
-        toggle.dataset.saving = 'true';
-        toggle.disabled = true;
-        if (status) status.textContent = 'Saving availability...';
-        const result = await fetchJson('/user/profile', {
-          method: 'PATCH',
-          body: JSON.stringify({ email: currentUser.email, workerAvailable: nextValue })
-        });
-        if (!result || !result.success) {
-          currentUser.workerAvailable = previousValue;
-          storeCurrentUser(currentUser);
-          setAvailability(previousValue);
-          if (status) status.textContent = (result && result.error) || 'Availability could not be saved. Please try again.';
-        } else {
-          storeCurrentUser({ ...currentUser, ...result.user });
-          if (status) status.textContent = nextValue ? 'You are visible as available to local employers.' : 'Your work availability is off.';
-        }
-        toggle.dataset.saving = 'false';
-        toggle.disabled = !getCurrentUser().email;
-      });
-      toggle.dataset.listenerAttached = 'true';
-    }
-    if (user.email && !toggle.dataset.profileSynced) {
-      toggle.dataset.profileSynced = 'true';
-      fetchJson('/user/profile?email=' + encodeURIComponent(user.email)).then(result => {
-        if (!result || !result.success) {
-          if (status) status.textContent = (result && result.error) || 'Saved availability could not be loaded.';
-          return;
-        }
-        const latestUser = getCurrentUser();
-        if (String(latestUser.email || '').trim().toLowerCase() !== String(user.email).trim().toLowerCase()) return;
-        if (availabilityChanged) return;
-        storeCurrentUser({ ...latestUser, ...result.user });
-        setAvailability(result.user.workerAvailable === true);
-        if (status) status.textContent = '';
-      });
-    }
-  }
-
   if (!grid) return;
 
   renderCatalogStrip('workCategoryFilters', ['jobs'], { jobs: categorySnapshots.jobs }, false);
@@ -3456,33 +3529,16 @@ function createJobCard(job) {
   const card = document.createElement('div');
   card.className = 'job-card';
   const owned = isItemOwned(job);
-  
   card.innerHTML = `
-    <div>
-      <div class="job-card-header">
-        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-          <span class="job-category-icon">${getCategoryIconSvg(job.title || 'Work')}</span>
-          <h3>${escapeHtml(job.title)}</h3>
-          ${owned ? '<span class="owner-pill">👑 POSTED BY YOU</span>' : ''}
-        </div>
-        <span class="job-salary-tag">${escapeHtml(job.salary || 'Pay not specified')}</span>
+    <div class="listing-card-summary">
+      <div class="listing-card-heading">
+        <span class="listing-category-pill">${escapeHtml(job.category || 'Work')}</span>
+        <span class="job-salary-tag">${escapeHtml(formatRupeeAmount(job.salary))}</span>
       </div>
-      <p class="job-card-sub" style="margin-top: 0.35rem;">
-        📍 ${escapeHtml(job.location || 'Location not specified')} • ⏱️ ${escapeHtml(job.timing || 'Timing not specified')}
-        ${renderLocationMatchPill(job)}
-      </p>
-      <p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.45; margin: 0.4rem 0;">
-        ${escapeHtml(job.description)}
-      </p>
-      <p class="job-safety-warning">KaryaMitra is free for seekers. Never pay money or deposits for a job.</p>
-      <p style="font-size: 0.76rem; color: var(--text-light); margin: 0 0 0.5rem;">Posted ${escapeHtml(formatActivityTime(job.createdAt))}</p>
-      <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem;">
-        ${job.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(job.phone)}</span>` : ''}
-        <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(job.contactName || 'Employer')}</span>
-        ${getListingTrustBadges(job)}
-      </div>
+      <h3>${escapeHtml(job.title || 'Local opportunity')}</h3>
+      <p class="listing-card-meta">Posted ${escapeHtml(formatActivityTime(job.createdAt))}<span>Tap for details</span></p>
     </div>
-    <div class="job-card-actions" style="flex-wrap: wrap;">
+    <div class="listing-card-actions-hidden">
       ${renderOwnerIntroductionButton(job)}
       ${owned ? `
         <button class="primary-btn sm-btn helper-found-btn" type="button" style="background: #0b4ec4; box-shadow: 0 4px 14px rgba(6, 42, 104, 0.28);">
@@ -3499,6 +3555,7 @@ function createJobCard(job) {
       `}
     </div>
   `;
+  attachListingDetails(card, job, 'job');
   attachListingSafetyActions(card, job, 'job');
 
   if (owned) {
@@ -3613,12 +3670,7 @@ async function initCommunityPage() {
   }
 }
 
-async function setupDynamicPostCategoryOptions() {
-  const [services, jobs, posts] = await Promise.all([
-    fetchJson(withCity('/services')),
-    fetchJson(withCity('/jobs')),
-    fetchJson(withCity('/posts'))
-  ]);
+function setupDynamicPostCategoryOptions() {
   const fillDatalist = (id, categories) => {
     const datalist = document.getElementById(id);
     if (!datalist) return;
@@ -3626,13 +3678,12 @@ async function setupDynamicPostCategoryOptions() {
     (categories || []).forEach(category => {
       const option = document.createElement('option');
       option.value = category.name;
-      option.label = `${category.name} (${category.count})`;
       datalist.appendChild(option);
     });
   };
-  fillDatalist('serviceCategoryOptions', services && services.categories);
-  fillDatalist('jobCategoryOptions', jobs && jobs.categories);
-  fillDatalist('communityCategoryOptions', posts && posts.categories);
+  fillDatalist('serviceCategoryOptions', CATEGORY_CATALOG.services);
+  fillDatalist('jobCategoryOptions', CATEGORY_CATALOG.jobs);
+  fillDatalist('communityCategoryOptions', CATEGORY_CATALOG.posts);
 }
 
 async function triggerCommunitySearch(query) {
@@ -3676,31 +3727,19 @@ function createCommunityCard(p) {
   card.className = 'post-card';
   const owned = isItemOwned(p);
   const category = String(p.category || '');
-  const isEmergency = category.includes('Emergency') || category.includes('Blood');
   const user = getCurrentUser();
   const helpfulBy = Array.isArray(p.helpfulBy) ? p.helpfulBy : [];
   const alreadyHelpful = Boolean(user.email && helpfulBy.includes(user.email.toLowerCase()));
   const helpfulCount = Math.max(0, Number(p.helpfulCount) || 0);
   
   card.innerHTML = `
-    <div class="post-header-row">
-      <div style="display: flex; gap: 0.4rem; align-items: center;">
-        <span class="community-category-icon">${getCategoryIconSvg(category || 'Community')}</span>
-        <span class="post-label ${isEmergency ? 'work-tag' : ''}">${escapeHtml(category || 'COMMUNITY')}</span>
-        ${renderLocationMatchPill(p)}
-        ${owned ? '<span class="owner-pill">👑 YOUR POST</span>' : ''}
-      </div>
-      <span class="post-time">📍 ${escapeHtml(p.location || 'Nearby')}</span>
+    <div class="listing-card-summary">
+      <div class="listing-card-heading"><span class="listing-category-pill">${escapeHtml(category || 'Community')}</span></div>
+      <h3>${escapeHtml(p.title || 'Community update')}</h3>
+      <p class="listing-card-snippet">${escapeHtml(p.detail || p.content || 'Open to read this community update.')}</p>
+      <p class="listing-card-meta">Posted ${escapeHtml(formatActivityTime(p.createdAt))}<span>Tap for details</span></p>
     </div>
-    <h3 style="margin: 0.4rem 0 0.25rem;">${escapeHtml(p.title)}</h3>
-    <p>${escapeHtml(p.detail || p.content || '')}</p>
-    <p style="font-size: 0.76rem; color: var(--text-light); margin: 0.35rem 0;">Posted ${escapeHtml(formatActivityTime(p.createdAt))}</p>
-    <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.4rem 0;">
-      ${p.phone ? `<span class="contact-phone-chip">📞 ${escapeHtml(p.phone)}</span>` : ''}
-      <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);">👤 ${escapeHtml(p.contactName || 'Neighbor')}</span>
-      ${getListingTrustBadges(p)}
-    </div>
-    <div class="post-footer-actions">
+    <div class="listing-card-actions-hidden">
       ${renderOwnerIntroductionButton(p)}
       ${owned ? `
         <button class="post-reply-btn delete-post-btn" type="button" style="color: #ff6b00; border-color: #fed7aa; background: #fff7ed;">🗑️ Delete</button>
@@ -3712,8 +3751,9 @@ function createCommunityCard(p) {
         <button class="post-reply-btn report-listing-btn" type="button">🚨 Report</button>
       `}
     </div>
-    <div class="post-replies" aria-live="polite"></div>
+    <div class="listing-card-actions-hidden post-replies" aria-live="polite"></div>
   `;
+  attachListingDetails(card, p, 'community');
   attachListingSafetyActions(card, p, 'community');
 
   const repliesContainer = card.querySelector('.post-replies');
@@ -3961,21 +4001,20 @@ function initProfilePage() {
   const nameEl = document.getElementById('profileName');
   const emailEl = document.getElementById('profileEmail');
   const phoneEl = document.getElementById('profilePhone');
-  const locEl = document.getElementById('profileLoc');
   const avatarEl = document.getElementById('profileAvatar');
   const logoutBtn = document.getElementById('logoutBtn');
   const verificationBadge = document.getElementById('profileVerificationBadge');
   const statusEl = document.getElementById('profileStatus');
-  const statusSummaryEl = document.getElementById('profileStatusSummary');
   const lastSeenEl = document.getElementById('profileLastSeen');
   const phoneVerificationEl = document.getElementById('profilePhoneVerification');
   const trustScoreEl = document.getElementById('profileTrustScore');
   const recentFeedbackEl = document.getElementById('profileRecentFeedbacks');
-  const serviceCountBadge = document.getElementById('serviceCountBadge');
-  const jobCountBadge = document.getElementById('jobCountBadge');
-  const postCountBadge = document.getElementById('postCountBadge');
-  const profileProofsCard = document.getElementById('profileProofsCard');
-  const showProfileProofsBtn = document.getElementById('showProfileProofsBtn');
+  const serviceCountBadge = document.getElementById('profileServiceCountSummary');
+  const jobCountBadge = document.getElementById('profileJobCountSummary');
+  const postCountBadge = document.getElementById('profilePostCountSummary');
+  const phoneSummaryEl = document.getElementById('profilePhoneSummary');
+  const voiceSummaryEl = document.getElementById('profileVoiceSummary');
+  const proofSummaryEl = document.getElementById('profileProofSummary');
   const phoneInput = document.getElementById('phoneNumberInput');
   const savePhoneBtn = document.getElementById('saveProfilePhoneBtn');
   const phoneSaveStatus = document.getElementById('profilePhoneSaveStatus');
@@ -4001,25 +4040,18 @@ function initProfilePage() {
   const proofCount = document.getElementById('profileProofCount');
   let emailOtpEnabled = true;
   let cameraStream = null;
-  let profileProofsManuallyRevealed = false;
-
   function updateProfileProofVisibility(jobCount, serviceCount) {
-    const hasListingsOrProofs = Number(jobCount) > 0 || Number(serviceCount) > 0 || Number(user.proofCount) > 0;
-    if (profileProofsCard) profileProofsCard.hidden = !hasListingsOrProofs && !profileProofsManuallyRevealed;
-    if (showProfileProofsBtn) {
-      showProfileProofsBtn.hidden = hasListingsOrProofs && !profileProofsManuallyRevealed;
-      showProfileProofsBtn.textContent = profileProofsManuallyRevealed
-        ? 'Hide shop/work photo options'
-        : 'I post jobs or services — add shop photo';
+    const loadedProofCount = proofCountEl ? Number.parseInt(proofCountEl.textContent, 10) || 0 : 0;
+    const photoCount = Math.max(Number(user.proofCount) || 0, loadedProofCount);
+    const hasListings = Number(jobCount) > 0 || Number(serviceCount) > 0;
+    if (proofSummaryEl) {
+      proofSummaryEl.textContent = photoCount
+        ? photoCount + ' photo' + (photoCount === 1 ? '' : 's')
+        : hasListings ? 'Add photo' : 'Add shop photo';
     }
   }
 
-  if (showProfileProofsBtn) {
-    showProfileProofsBtn.addEventListener('click', () => {
-      profileProofsManuallyRevealed = !profileProofsManuallyRevealed;
-      updateProfileProofVisibility();
-    });
-  }
+  const proofCountEl = document.getElementById('profileProofCount');
   updateProfileProofVisibility();
 
   function normalizePhone(phone) {
@@ -4028,12 +4060,18 @@ function initProfilePage() {
 
   function updateVoiceResponseToggle() {
     const enabled = getVoiceResponsesEnabled();
-    if (!voiceResponseToggle) return;
-    voiceResponseToggle.textContent = enabled ? 'Voice: On' : 'Voice: Off';
-    voiceResponseToggle.setAttribute('aria-pressed', String(enabled));
+    if (voiceResponseToggle) {
+      voiceResponseToggle.textContent = enabled ? 'Voice: On' : 'Voice: Off';
+      voiceResponseToggle.setAttribute('aria-pressed', String(enabled));
+    }
+    if (voiceSummaryEl) {
+      const selectedLanguage = languageSelect && languageSelect.options[languageSelect.selectedIndex];
+      voiceSummaryEl.textContent = (selectedLanguage ? selectedLanguage.textContent : 'English') + ' · Voice: ' + (enabled ? 'On' : 'Off');
+    }
   }
 
   updateVoiceResponseToggle();
+  if (languageSelect) languageSelect.addEventListener('change', updateVoiceResponseToggle);
   if (voiceResponseToggle) {
     voiceResponseToggle.addEventListener('click', async () => {
       const wasEnabled = getVoiceResponsesEnabled();
@@ -4072,8 +4110,8 @@ function initProfilePage() {
     user.phoneVerified = Boolean(data.user.phoneVerified);
     if (nameEl) nameEl.textContent = user.name || '';
     if (emailEl) emailEl.textContent = user.email;
-    if (locEl) locEl.textContent = user.location || '';
     if (avatarEl) avatarEl.textContent = user.name ? user.name.trim().charAt(0).toUpperCase() : 'M';
+    if (phoneSummaryEl) phoneSummaryEl.textContent = user.phone || 'Add number';
     if (phoneInput && document.activeElement !== phoneInput) phoneInput.value = user.phone;
     localStorage.setItem('karyamitraLanguage', user.language || 'en-US');
     localStorage.setItem('karyamitraVoiceResponses', user.voiceEnabled === true ? 'on' : 'off');
@@ -4092,17 +4130,16 @@ function initProfilePage() {
     if (!data || !data.success) return null;
     updateProfileProofVisibility(data.jobCount, data.serviceCount);
     if (serviceCountBadge) {
-      serviceCountBadge.textContent = (data.bookingCount || 0) + 'B · ' + (data.serviceCount || 0) + 'P';
+      serviceCountBadge.textContent = (data.bookingCount || 0) + ' Bookings · ' + (data.serviceCount || 0) + ' Posted';
       serviceCountBadge.title = (data.bookingCount || 0) + ' bookings · ' + (data.serviceCount || 0) + ' posted';
     }
     if (jobCountBadge) {
-      jobCountBadge.textContent = (data.applicationCount || 0) + 'A · ' + (data.jobCount || 0) + 'J' +
-        (data.fulfilledJobCount ? ' · ' + data.fulfilledJobCount + 'F' : '');
+      jobCountBadge.textContent = (data.applicationCount || 0) + ' Applied · ' + (data.jobCount || 0) + ' Posted';
       jobCountBadge.title = (data.applicationCount || 0) + ' applications · ' + (data.jobCount || 0) + ' posted' +
         (data.fulfilledJobCount ? ' · ' + data.fulfilledJobCount + ' found helpers' : '');
     }
     if (postCountBadge) {
-      postCountBadge.textContent = String(data.postCount || 0);
+      postCountBadge.textContent = (data.postCount || 0) + ' Posts';
       postCountBadge.title = (data.postCount || 0) + ' community posts';
     }
     return data;
@@ -4132,9 +4169,64 @@ function initProfilePage() {
     if (!document.hidden) loadProfileCounts();
   });
 
+  const featureModal = document.getElementById('profileFeatureModal');
+  const featureModalTitle = document.getElementById('profileFeatureModalTitle');
+  const featureModalBody = document.getElementById('profileFeatureModalBody');
+  const featureModalClose = featureModal && featureModal.querySelector('[data-profile-modal-close]');
+  const profileModalOptions = {
+    phone: { title: 'Phone Number', content: document.querySelector('.phone-verification-panel') },
+    voice: { title: 'Voice & Language', content: document.querySelector('.voice-preferences-panel') },
+    proofs: { title: 'Shop / Workplace Live Photos', content: document.getElementById('profileProofsCard') },
+    help: { title: 'Recent Chats & Track Ticket', content: document.getElementById('helpSupportCard') },
+    reviews: { title: 'Received Reviews', content: document.getElementById('profileRecentFeedbacks') },
+    stats: { title: 'KaryaMitra Live', content: document.getElementById('profilePlatformStatsSource') }
+  };
+  function closeProfileFeatureModal() {
+    if (!featureModal) return;
+    featureModal.classList.remove('open');
+    featureModal.hidden = true;
+    if (cameraStream) stopShopWorkCamera();
+  }
+  function openProfileFeatureModal(key) {
+    if (key === 'legal') {
+      showCustomModal('Terms & Privacy', `
+        <div class="profile-legal-options">
+          <p>Review the terms for using KaryaMitra and how account information is handled.</p>
+          <button type="button" class="outline-btn" data-legal-open="terms">Terms of Service <span>›</span></button>
+          <button type="button" class="outline-btn" data-legal-open="privacy">Privacy Policy <span>›</span></button>
+        </div>`);
+      return;
+    }
+    const option = profileModalOptions[key];
+    const content = option && option.content;
+    if (!featureModal || !featureModalTitle || !featureModalBody || !option || !content) return;
+    featureModalTitle.textContent = option.title;
+    featureModalBody.innerHTML = '';
+    featureModalBody.appendChild(content);
+    featureModal.hidden = false;
+    featureModal.classList.add('open');
+    if (featureModalClose) featureModalClose.focus();
+  }
+  document.querySelectorAll('[data-profile-modal-open]').forEach(button => {
+    button.addEventListener('click', () => openProfileFeatureModal(button.dataset.profileModalOpen));
+  });
+  if (featureModalClose) featureModalClose.addEventListener('click', closeProfileFeatureModal);
+  if (featureModal) {
+    featureModal.addEventListener('click', event => {
+      if (event.target === featureModal) closeProfileFeatureModal();
+    });
+  }
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && featureModal && featureModal.classList.contains('open')) closeProfileFeatureModal();
+  });
+  const archiveRow = document.querySelector('[data-profile-open-archive]');
+  const archiveButton = document.getElementById('openMessageArchiveBtn');
+  if (archiveRow && archiveButton) archiveRow.addEventListener('click', () => archiveButton.click());
+
   if (nameEl) nameEl.textContent = user.name;
   if (emailEl) emailEl.textContent = user.email;
-  if (phoneEl) phoneEl.textContent = user.phone || 'Not provided';
+  if (phoneEl) phoneEl.textContent = user.phone || 'Add phone number';
+  if (phoneSummaryEl) phoneSummaryEl.textContent = user.phone || 'Add number';
   if (avatarEl) avatarEl.textContent = user.name ? user.name.trim().charAt(0).toUpperCase() : 'M';
   if (proofLocationInput) proofLocationInput.value = localStorage.getItem('karyamitraLocation') || user.location || '';
 
@@ -4152,6 +4244,8 @@ function initProfilePage() {
     const intro = data.intro || {};
     const proofs = Array.isArray(intro.proofs) ? intro.proofs : [];
     if (proofCount) proofCount.textContent = proofs.length + ' / 4 photos';
+    user.proofCount = proofs.length;
+    updateProfileProofVisibility();
     const liveCameraVerified = proofs.some(proof => proof.captureSource === 'live_camera');
     if (proofStatusBadge) proofStatusBadge.textContent = intro.verificationStatus === 'verified'
       ? liveCameraVerified ? '✔ Live Camera Verified · Shop/Work Verified' : '✔ Shop/Work Verified'
@@ -4350,24 +4444,24 @@ function initProfilePage() {
     const isVerified = Boolean(profile.verified || profile.phoneVerified);
     const phoneIsVerified = Boolean(profile.phoneVerified);
     if (verificationBadge) {
-      verificationBadge.textContent = isVerified ? '✔ Verified Member' : 'Not Verified yet';
+      verificationBadge.textContent = isVerified ? '✔ Verified' : 'Not Verified yet';
       verificationBadge.classList.toggle('is-unverified', !isVerified);
     }
     if (emailVerificationPanel) emailVerificationPanel.classList.toggle('hidden', !emailOtpEnabled || emailIsVerified);
     if (statusEl) statusEl.textContent = profile.active ? 'Active member' : 'Account inactive';
-    if (statusSummaryEl) statusSummaryEl.textContent = formatLastSeen(profile.lastLoginAt);
     if (lastSeenEl) lastSeenEl.textContent = formatLastSeen(profile.lastLoginAt);
     if (phoneVerificationEl) phoneVerificationEl.textContent = phoneIsVerified
       ? '✔ Phone Verified'
       : (profile.phone ? '✔ Phone saved (not OTP verified yet)' : 'No phone saved');
-    if (phoneEl) phoneEl.textContent = profile.phone || 'Not provided';
+    if (phoneEl) phoneEl.textContent = profile.phone || 'Add phone number';
+    if (phoneSummaryEl) phoneSummaryEl.textContent = profile.phone || 'Add number';
     user.phone = profile.phone || '';
     user.phoneVerified = phoneIsVerified;
     user.voiceEnabled = profile.voiceEnabled === true;
     if (savePhoneBtn) savePhoneBtn.disabled = false;
     if (trustScoreEl) trustScoreEl.textContent = typeof profile.trustScore === 'number'
-      ? '⭐ ' + profile.trustScore.toFixed(1) + ' / 5.0 (' + (profile.ratingCount || 0) + ' ratings)'
-      : 'Not available yet';
+      ? '★ ' + profile.trustScore.toFixed(1) + ' / 5 · ' + (profile.ratingCount || 0) + ' reviews'
+      : '★ — / 5';
   }
 
   function renderRecentFeedbacks(feedbacks) {
@@ -4441,10 +4535,10 @@ function initProfilePage() {
   }
 
   // Interactive Saved History Modals
-  const myReqs = document.getElementById('myRequestsCard');
-  const myJobs = document.getElementById('myJobsCard');
-  const myPosts = document.getElementById('myPostsCard');
-  const settings = document.getElementById('accountSettingsCard');
+  const myReqs = document.querySelector('[data-profile-action="requests"]');
+  const myJobs = document.querySelector('[data-profile-action="jobs"]');
+  const myPosts = document.querySelector('[data-profile-action="posts"]');
+  const settings = document.querySelector('[data-profile-action="account"]');
 
   if (myJobs) {
     myJobs.addEventListener('click', async () => {
@@ -4589,6 +4683,7 @@ function initProfilePage() {
         '<div class="account-summary-contact"><span>Email</span><strong>' + (profile.email || 'Not available') + '</strong><span>Phone</span><strong>' + (profile.phone || 'Not provided') + '</strong></div>' +
         '<h3>Activity totals</h3>' + activityRows +
         '<h3>Helper Found / Fulfilled Jobs</h3>' + fulfilledJobRows +
+        '<div class="account-legal-links"><h3>Legal</h3><button type="button" class="outline-btn" data-legal-open="terms">Terms of Service</button><button type="button" class="outline-btn" data-legal-open="privacy">Privacy Policy</button></div>' +
         '</div>';
       showCustomModal('⚙️ Account & Privacy', modalContent);
       announceVoiceAction('Opening account and privacy settings.');
@@ -4729,6 +4824,7 @@ function setupInteractivePostModal() {
 
   if (!openBtn || !modal) return;
   setupDynamicPostCategoryOptions();
+  modal.querySelectorAll('input, textarea, select').forEach(field => field.setAttribute('autocomplete', 'off'));
 
   const listingProofStates = new WeakMap();
   const listingProofForms = [jobForm, serviceForm].filter(Boolean);

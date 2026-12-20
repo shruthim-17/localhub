@@ -187,6 +187,7 @@ const userSchema = new mongoose.Schema({
   name: String,
   email: { type: String, unique: true },
   passwordHash: String,
+  termsAcceptedAt: Date,
   role: String,
   location: String,
   area: String,
@@ -500,6 +501,9 @@ app.post('/api/register', async (req, res) => {
   if (!trimmedName || !normalizedEmail || !trimmedPassword || trimmedPassword.length < 6) {
     return res.status(400).json({ success: false, error: 'Full name, valid email, and a password of at least 6 characters are required.' });
   }
+  if (req.body.termsAccepted !== true) {
+    return res.status(400).json({ success: false, error: 'You must accept the Terms of Service and Privacy Policy to create an account.' });
+  }
   if (!consumeLoginChallenge(challengeId, challengeAnswer)) {
     return res.status(400).json({ success: false, error: 'Enter the current security code correctly.' });
   }
@@ -517,6 +521,7 @@ app.post('/api/register', async (req, res) => {
     name: trimmedName,
     email: normalizedEmail,
     passwordHash: hashPassword(trimmedPassword),
+    termsAcceptedAt: new Date(),
     role: 'Customer',
     location,
     verified: false,
@@ -729,6 +734,7 @@ function publicUser(user) {
     trustScore: typeof user.trustScore === 'number' ? user.trustScore : null,
     ratingCount: user.ratingCount || 0, language: user.language || 'en-US', voiceEnabled: user.voiceEnabled === true,
     workerAvailable: user.workerAvailable === true,
+    termsAcceptedAt: user.termsAcceptedAt || null,
     active, lastLoginAt: user.lastLoginAt || null,
     notificationsClearedAt: user.notificationsClearedAt || null,
     experience: user.experience || '', skills: user.skills || '', bio: user.bio || '',

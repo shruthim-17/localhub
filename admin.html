@@ -48,21 +48,27 @@
       </section>
       <section class="admin-panel hidden" id="listingsPanel" role="tabpanel">
         <h2>All Listings & Community Posts</h2>
-        <div id="listingsContent" class="admin-record-list"></div>
+        <label class="admin-search-label" for="listingSearchInput">Search by email, name, or keyword</label>
+        <input id="listingSearchInput" class="admin-search-input" type="search" placeholder="Search listings and posts" autocomplete="off" />
+        <div id="listingsContent" class="admin-record-list admin-responsive-content"></div>
       </section>
       <section class="admin-panel hidden" id="reportsPanel" role="tabpanel">
         <h2>Community Reports</h2>
-        <div id="reportsContent" class="admin-record-list"></div>
+        <label class="admin-search-label" for="reportSearchInput">Search by email, name, or keyword</label>
+        <input id="reportSearchInput" class="admin-search-input" type="search" placeholder="Search reports" autocomplete="off" />
+        <div id="reportsContent" class="admin-record-list admin-responsive-content"></div>
       </section>
       <section class="admin-panel hidden" id="helpLogsPanel" role="tabpanel">
         <h2>AI Help Q&A Logs</h2>
-        <div id="helpLogsContent" class="admin-record-list"></div>
+        <label class="admin-search-label" for="helpLogSearchInput">Search by email, name, or keyword</label>
+        <input id="helpLogSearchInput" class="admin-search-input" type="search" placeholder="Search questions and answers" autocomplete="off" />
+        <div id="helpLogsContent" class="admin-record-list admin-responsive-content"></div>
       </section>
       <section class="admin-panel hidden" id="supportPanel" role="tabpanel">
         <div class="admin-support-heading">
           <h2>Human Support Tickets</h2>
-          <label for="ticketNumberSearch">Search ticket number
-            <input id="ticketNumberSearch" type="search" placeholder="Enter ticket number" />
+          <label for="ticketNumberSearch">Search by email, name, ticket #, or keyword
+            <input id="ticketNumberSearch" type="search" placeholder="Search support tickets" autocomplete="off" />
           </label>
           <label for="ticketStatusFilter">Filter
             <select id="ticketStatusFilter">
@@ -84,6 +90,9 @@
     const dashboard = document.getElementById('adminDashboard');
     const loginPanel = document.getElementById('adminLogin');
     const userSearchNode = document.getElementById('userSearchInput');
+    const listingSearchNode = document.getElementById('listingSearchInput');
+    const reportSearchNode = document.getElementById('reportSearchInput');
+    const helpLogSearchNode = document.getElementById('helpLogSearchInput');
     const filterNode = document.getElementById('ticketStatusFilter');
     const ticketSearchNode = document.getElementById('ticketNumberSearch');
     let overview = null;
@@ -275,38 +284,51 @@
     }
 
     function renderListings() {
+      const query = listingSearchNode.value.trim().toLowerCase();
       const rows = [
         ...(overview.jobs || []).map(item => ({ ...item, kind: 'Job' })),
         ...(overview.services || []).map(item => ({ ...item, kind: 'Service' })),
         ...(overview.posts || []).map(item => ({ ...item, kind: 'Community post' }))
       ].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-      document.getElementById('listingsContent').innerHTML = rows.length
-        ? rows.map(item => `
+      const visibleRows = rows.filter(item => [
+        item.kind, item.title, item.category, item.description, item.detail, item.location,
+        item.owner && item.owner.name, item.owner && item.owner.email, item.owner && item.owner.phone
+      ].some(value => String(value || '').toLowerCase().includes(query)));
+      document.getElementById('listingsContent').innerHTML = visibleRows.length
+        ? visibleRows.map(item => `
             <article class="admin-record">
               <div class="support-ticket-heading"><strong>${escapeHtml(item.kind)} · ${escapeHtml(item.title)}</strong><span>${escapeHtml(item.status || item.category || '')}</span></div>
               <p>${escapeHtml(item.description || item.detail || 'No description')}</p>
               <small>Owner: ${escapeHtml(item.owner.name || 'Unknown')} · ${escapeHtml(item.owner.email || 'No email')} · ${escapeHtml(item.owner.phone || 'No phone')}</small>
               <small>${escapeHtml(item.location || 'No location')} · ${escapeHtml(formatDate(item.createdAt))}</small>
             </article>`).join('')
-        : '<p class="tool-copy">No listings or community posts found.</p>';
+        : `<p class="tool-copy">${query ? 'No listings or posts match that search.' : 'No listings or community posts found.'}</p>`;
     }
 
     function renderHelpLogs(logs) {
-      document.getElementById('helpLogsContent').innerHTML = logs.length
-        ? logs.map(log => `
+      const query = helpLogSearchNode.value.trim().toLowerCase();
+      const visibleLogs = logs.filter(log => [log.userName, log.userEmail, log.question, log.answer]
+        .some(value => String(value || '').toLowerCase().includes(query)));
+      document.getElementById('helpLogsContent').innerHTML = visibleLogs.length
+        ? visibleLogs.map(log => `
             <article class="admin-record">
               <strong>${escapeHtml(log.userName || 'Guest')} · ${escapeHtml(log.userEmail || 'No email')}</strong>
               <p><b>Question:</b> ${escapeHtml(log.question)}</p>
               <p><b>Answer:</b> ${escapeHtml(log.answer)}</p>
               <small>${escapeHtml(formatDate(log.createdAt))}</small>
             </article>`).join('')
-        : '<p class="tool-copy">No assistant Q&A logs found.</p>';
+        : `<p class="tool-copy">${query ? 'No Q&A logs match that search.' : 'No assistant Q&A logs found.'}</p>`;
     }
 
     function renderReports() {
       const container = document.getElementById('reportsContent');
-      container.innerHTML = reports.length
-        ? reports.map(report => `
+      const query = reportSearchNode.value.trim().toLowerCase();
+      const visibleReports = reports.filter(report => [
+        report.targetType, report.targetId, report.status, report.reason, report.details,
+        report.reporterEmail, report.targetEmail
+      ].some(value => String(value || '').toLowerCase().includes(query)));
+      container.innerHTML = visibleReports.length
+        ? visibleReports.map(report => `
           <article class="admin-record">
             <div class="support-ticket-heading"><strong>${escapeHtml(report.targetType)} · ${escapeHtml(report.targetId)}</strong><span>${escapeHtml(report.status || 'open')}</span></div>
             <p><strong>${escapeHtml(report.reason)}</strong>${report.details ? ' · ' + escapeHtml(report.details) : ''}</p>
@@ -315,7 +337,7 @@
               <button class="outline-btn sm-btn report-status-button" type="button" data-id="${Number(report.id)}" data-status="${report.status === 'resolved' ? 'open' : 'resolved'}">${report.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>
             </div>
           </article>`).join('')
-        : '<p class="tool-copy">No reports have been filed.</p>';
+        : `<p class="tool-copy">${query ? 'No reports match that search.' : 'No reports have been filed.'}</p>`;
       container.querySelectorAll('.report-status-button').forEach(button => button.addEventListener('click', async () => {
         button.disabled = true;
         try {
@@ -335,11 +357,16 @@
 
     function renderSupport() {
       const filter = filterNode.value;
-      const ticketSearch = ticketSearchNode.value.trim().toUpperCase();
+      const ticketSearch = ticketSearchNode.value.trim().toLowerCase();
       const tickets = (overview.supportRequests || []).filter(ticket => {
         const statusMatches = filter === 'all' || ticket.status === filter;
         const ticketNumber = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
-        return statusMatches && (!ticketSearch || ticketNumber.toUpperCase().includes(ticketSearch));
+        const searchable = [
+          ticketNumber, ticket.name, ticket.email, ticket.issue,
+          ...(ticket.chatHistory || []).map(entry => entry.text),
+          ...(ticket.replies || []).map(reply => reply.message)
+        ].join(' ').toLowerCase();
+        return statusMatches && (!ticketSearch || searchable.includes(ticketSearch));
       });
       document.getElementById('supportRequestList').innerHTML = tickets.length
         ? tickets.map(ticket => `
@@ -439,6 +466,13 @@
     });
     userSearchNode.addEventListener('input', () => {
       if (overview) renderUsers(overview.users || []);
+    });
+    listingSearchNode.addEventListener('input', () => {
+      if (overview) renderListings();
+    });
+    reportSearchNode.addEventListener('input', renderReports);
+    helpLogSearchNode.addEventListener('input', () => {
+      if (overview) renderHelpLogs(overview.helpLogs || []);
     });
     filterNode.addEventListener('change', renderSupport);
     ticketSearchNode.addEventListener('input', renderSupport);

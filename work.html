@@ -67,19 +67,6 @@
       <button class="link-button" id="clearWorkSearchBtn" type="button" style="padding: 0.2rem 0.6rem; font-size: 0.8rem;">Clear ✕</button>
     </div>
 
-    <!-- Availability Toggle Banner -->
-    <div class="availability-row">
-      <div>
-        <p class="eyebrow" style="color: #0b4ec4; margin-bottom: 0.15rem;">WORKER AVAILABILITY</p>
-        <h2>I'm available to work nearby</h2>
-        <p class="subtext">Turn on so local employers and neighbors can reach you directly for shifts.</p>
-      </div>
-      <button class="toggle-switch" id="workerToggleBtn" type="button" aria-label="Toggle Availability" aria-pressed="false">
-        <span></span>
-      </button>
-      <p class="availability-status" id="workerAvailabilityStatus" role="status" aria-live="polite"></p>
-    </div>
-
     <!-- Today's Jobs Section (Renders posted jobs instantly) -->
     <section class="section-block">
       <div class="section-header">
@@ -101,11 +88,12 @@
       <p style="font-size: 0.88rem; color: var(--text-muted); margin: 0;">Employers contact you directly for fast same-day or weekly payouts. Zero commission deducted.</p>
     </div>
 
+    <footer class="powered-by-mark"><span>Powered by</span><strong>KaryaMitra</strong></footer>
+
     <!-- Floating Bottom Navigation -->
     <nav class="bottom-nav">
       <a href="home.html" class="nav-item" title="Home">🏠<span>Home</span></a>
       <a href="services.html" class="nav-item" title="Services">🛠️<span>Services</span></a>
-      <a href="details.html" class="nav-item" title="Platform Details">🌐<span>Platform</span></a>
       <button class="nav-item post-btn" id="openPostSheetBtn" type="button" title="Post">➕<span>Post</span></button>
       <a href="work.html" class="nav-item active" title="Work">💼<span>Work</span></a>
       <a href="community.html" class="nav-item" title="Community">🤝<span>Community</span></a>
@@ -171,7 +159,7 @@
       </div>
 
       <!-- STEP 2A: JOB FORM -->
-      <form id="jobFormView" class="post-form hidden">
+      <form id="jobFormView" class="post-form hidden" autocomplete="off">
         <div class="modal-step-header">
           <h2>💼 Post a Job Opening</h2>
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>
@@ -251,7 +239,7 @@
       </form>
 
       <!-- STEP 2B: SERVICE FORM -->
-      <form id="serviceFormView" class="post-form hidden">
+      <form id="serviceFormView" class="post-form hidden" autocomplete="off">
         <div class="modal-step-header">
           <h2>🛠️ List Your Service</h2>
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>
@@ -328,7 +316,7 @@
       </form>
 
       <!-- STEP 2C: COMMUNITY FORM -->
-      <form id="communityFormView" class="post-form hidden">
+      <form id="communityFormView" class="post-form hidden" autocomplete="off">
         <div class="modal-step-header">
           <h2>🤝 Post in Community</h2>
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>

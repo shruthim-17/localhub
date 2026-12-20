@@ -96,9 +96,9 @@
   <div class="page-shell home-shell">
     <div class="home-top-band">
     <header class="page-topbar">
-      <div>
+      <div class="home-header-copy">
         <p class="eyebrow" id="homeGreeting">Welcome to KaryaMitra</p>
-        <h1 class="home-main-title">Find services, jobs, and local help nearby.</h1>
+        <h1 class="home-main-title home-brand-title"><span>Karya</span><strong>Mitra</strong></h1>
         
         <button class="location-badge-wrap" id="openLocationModalBtn" type="button" title="Click to Change Location" aria-label="Change your location">
           <span class="loc-pin-icon">📍</span>
@@ -228,11 +228,12 @@
       </div>
     </section>
 
+    <footer class="powered-by-mark"><span>Powered by</span><strong>KaryaMitra</strong></footer>
+
     <!-- Floating Bottom Navigation -->
     <nav class="bottom-nav">
       <a href="home.html" class="nav-item active" title="Home">🏠<span>Home</span></a>
       <a href="services.html" class="nav-item" title="Services">🛠️<span>Services</span></a>
-      <a href="details.html" class="nav-item" title="Platform Details">🌐<span>Platform</span></a>
       <button class="nav-item post-btn" id="openPostSheetBtn" type="button" title="Post">➕<span>Post</span></button>
       <a href="work.html" class="nav-item" title="Work">💼<span>Work</span></a>
       <a href="community.html" class="nav-item" title="Community">🤝<span>Community</span></a>
@@ -331,7 +332,7 @@
       </div>
 
       <!-- STEP 2A: JOB FORM -->
-      <form id="jobFormView" class="post-form hidden">
+      <form id="jobFormView" class="post-form hidden" autocomplete="off">
         <div class="modal-step-header">
           <h2>💼 Post a Job Opening</h2>
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>
@@ -411,7 +412,7 @@
       </form>
 
       <!-- STEP 2B: SERVICE FORM -->
-      <form id="serviceFormView" class="post-form hidden">
+      <form id="serviceFormView" class="post-form hidden" autocomplete="off">
         <div class="modal-step-header">
           <h2>🛠️ List Your Service</h2>
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>
@@ -488,7 +489,7 @@
       </form>
 
       <!-- STEP 2C: COMMUNITY FORM -->
-      <form id="communityFormView" class="post-form hidden">
+      <form id="communityFormView" class="post-form hidden" autocomplete="off">
         <div class="modal-step-header">
           <h2>🤝 Post in Community</h2>
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>

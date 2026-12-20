@@ -78,10 +78,17 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     name: 'Preview Tester',
     email: 'preview-test-' + Date.now() + '@example.test',
     password: 'pass123',
+    termsAccepted: true,
     location: 'Kukatpally, Hyderabad',
     challengeId: refreshedChallenge.challengeId,
     challengeAnswer: refreshedChallenge.code
   };
+  const termsRejected = await request('POST', '/.netlify/functions/api/register', {
+    ...account,
+    termsAccepted: false
+  }, '/api/register');
+  assert.equal(termsRejected.statusCode, 400, termsRejected.body);
+  assert.match(JSON.parse(termsRejected.body).error, /accept the Terms of Service and Privacy Policy/i);
   const registration = await request('POST', '/.netlify/functions/api/register', account, '/api/register');
   assert.equal(registration.statusCode, 200, registration.body);
   const registeredUser = JSON.parse(registration.body).user;
@@ -93,6 +100,8 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(registeredUser.emailVerified, false);
   assert.equal(registeredUser.phoneVerified, false);
   assert.equal(registeredUser.location, account.location);
+  assert.ok(registeredUser.termsAcceptedAt);
+  assert.ok(Number.isFinite(Date.parse(registeredUser.termsAcceptedAt)));
 
   const applicantAccount = {
     name: 'Preview Applicant',
@@ -102,6 +111,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const applicantChallenge = await getChallenge();
   const applicantRegistration = await request('POST', '/.netlify/functions/api/register', {
     ...applicantAccount,
+    termsAccepted: true,
     challengeId: applicantChallenge.challengeId,
     challengeAnswer: applicantChallenge.code
   }, '/api/register');
