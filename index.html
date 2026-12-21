@@ -34,16 +34,12 @@
       window.__karyamitraSplashPending = true;
       document.documentElement.classList.add('app-launch-splash-pending');
       window.startKaryaMitraColdSplash = function (page) {
-        var splash = document.createElement('div');
-        var logo = document.createElement('img');
-        splash.id = 'appLaunchSplash';
-        splash.setAttribute('role', 'status');
-        splash.setAttribute('aria-label', 'KaryaMitra is starting');
-        logo.src = 'assets/karyamitra-logo.png';
-        logo.alt = 'KaryaMitra';
-        splash.appendChild(logo);
+        var splash = document.getElementById('appLaunchSplash');
+        if (!splash) {
+          console.error('The launch splash markup is missing.');
+          return;
+        }
         document.body.style.visibility = 'hidden';
-        document.body.insertBefore(splash, document.body.firstChild);
         splash.style.visibility = 'visible';
 
         window.setTimeout(function () {
@@ -82,6 +78,9 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="login-body">
+  <div id="appLaunchSplash" role="status" aria-label="KaryaMitra is starting">
+    <img src="assets/karyamitra-logo.png" alt="KaryaMitra" />
+  </div>
   <script>
     if (window.__karyamitraSplashPending && window.startKaryaMitraColdSplash) {
       window.startKaryaMitraColdSplash('index');
@@ -187,6 +186,25 @@
               <p id="authNoteText">Fast, secure login with encrypted password protection.</p>
             </div>
           </form>
+        </div>
+
+        <div class="divider"><span>or continue with</span></div>
+        <div class="social-buttons" aria-label="More sign-in options">
+          <button type="button" class="social-btn google-social-btn" id="googleLoginBtn">
+            <span class="social-brand-mark" aria-hidden="true">G</span>
+            <span>Google</span>
+            <span class="social-soon">Soon</span>
+          </button>
+          <button type="button" class="social-btn apple-social-btn" id="appleLoginBtn">
+            <span class="social-brand-mark" aria-hidden="true">🍎</span>
+            <span>Apple</span>
+            <span class="social-soon">Soon</span>
+          </button>
+          <button type="button" class="social-btn whatsapp-social-btn" id="whatsappLoginBtn">
+            <span class="social-brand-mark" aria-hidden="true">💬</span>
+            <span>WhatsApp</span>
+            <span class="social-soon">Soon</span>
+          </button>
         </div>
 
       </div>

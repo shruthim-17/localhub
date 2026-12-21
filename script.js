@@ -1803,11 +1803,11 @@ const CATEGORY_CATALOG = {
     { name: 'Security & Part-Time', description: 'Security shifts and part-time local roles' }
   ],
   posts: [
-    { name: 'Emergency Help', description: 'Urgent neighborhood requests and immediate assistance' },
+    { name: 'Emergency Help', description: 'Urgent neighbourhood requests and immediate assistance' },
     { name: 'Blood Donor', description: 'Blood group requests and donor coordination' },
     { name: 'Lost & Found', description: 'Report or locate missing people, pets, and belongings' },
-    { name: 'Neighborhood Notice', description: 'Local notices and community updates' },
-    { name: 'Local Event', description: 'Neighborhood meetups, drives, and local gatherings' },
+    { name: 'Neighbourhood Notice', description: 'Local notices and community updates' },
+    { name: 'Local Event', description: 'Neighbourhood meetups, drives, and local gatherings' },
     { name: 'Safety Alert', description: 'Share area safety information and precautions' }
   ]
 };
@@ -2207,6 +2207,7 @@ async function fetchJson(endpoint, options = {}) {
 // INITIALIZATION
 // ========================================================
 document.addEventListener('DOMContentLoaded', () => {
+  setupNativeBackButton();
   if (redirectStoredUserToHome) return;
   if (!isCapacitorNative && 'serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost')) {
     navigator.serviceWorker.register('/sw.js').catch(error => console.warn('Offline app shell unavailable:', error));
@@ -2455,6 +2456,15 @@ function initAuthPage() {
     authStatus.classList.add('visible');
   }
 
+  [
+    ['googleLoginBtn', 'Google sign-in is coming soon and is not configured yet.'],
+    ['appleLoginBtn', 'Apple sign-in is coming soon and is not configured yet.'],
+    ['whatsappLoginBtn', 'WhatsApp sign-in is coming soon and is not configured yet.']
+  ].forEach(([id, message]) => {
+    const button = document.getElementById(id);
+    if (button) button.addEventListener('click', () => showAuthStatus(message));
+  });
+
   function clearAuthStatus() {
     if (!authStatus) return;
     authStatus.textContent = '';
@@ -2504,7 +2514,7 @@ function initAuthPage() {
         if (submitBtn) submitBtn.textContent = 'Login to KaryaMitra';
       } else {
         if (authHeading) authHeading.textContent = 'Create Account ✨';
-        if (authDesc) authDesc.textContent = 'Join KaryaMitra to find verified services, flexible jobs, and neighborhood help.';
+        if (authDesc) authDesc.textContent = 'Join KaryaMitra to find verified services, flexible jobs, and neighbourhood help.';
         if (authExtraFields) authExtraFields.classList.remove('hidden');
         if (confirmPasswordGroup) confirmPasswordGroup.classList.remove('hidden');
         if (forgotPasswordControl) forgotPasswordControl.classList.add('hidden');
@@ -2609,7 +2619,7 @@ function initAuthPage() {
             language: 'en-US',
             voiceEnabled: false
           });
-          window.location.href = 'home.html';
+          window.location.replace('home.html');
         } else {
           const errorMessage = (res && res.error) || 'Registration failed. Please try again.';
           if (/security code|captcha|challenge/i.test(errorMessage)) {
@@ -2651,7 +2661,7 @@ function initAuthPage() {
             language: (res.user && res.user.language) || 'en-US',
             voiceEnabled: Boolean(res.user && res.user.voiceEnabled === true)
           });
-          window.location.href = 'home.html';
+          window.location.replace('home.html');
         } else {
           const errorMessage = (res && res.error) || 'Login failed. Please check your details and try again.';
           if (/security code|captcha|challenge/i.test(errorMessage)) {
@@ -2666,7 +2676,93 @@ function initAuthPage() {
       }
     });
   }
+}
 
+function setupNativeBackButton() {
+  if (!window.Capacitor?.isNativePlatform?.()) return;
+  const App = window.Capacitor?.Plugins?.App;
+  if (!App || typeof App.addListener !== 'function' || typeof App.exitApp !== 'function') return;
+
+  let exitDialog;
+  const closeOpenModal = () => {
+    const modal = document.querySelector(
+      '[class*="modal"].open'
+    );
+    if (!modal) return false;
+
+    const closeButton = modal.querySelector(
+      '[data-modal-dismiss], button[class*="close"], .modal-header .icon-btn, .modal-step-header .icon-btn, .catalog-modal-header .icon-btn, .profile-feature-modal-header button'
+    );
+    if (closeButton) closeButton.click();
+    else {
+      modal.classList.remove('open');
+      if (modal.hasAttribute('aria-hidden')) modal.setAttribute('aria-hidden', 'true');
+      if (modal.classList.contains('profile-feature-modal')) modal.hidden = true;
+    }
+    return true;
+  };
+
+  const showExitConfirmation = () => {
+    if (!exitDialog) {
+      exitDialog = document.createElement('div');
+      exitDialog.className = 'modal-overlay native-exit-confirmation';
+      exitDialog.setAttribute('aria-hidden', 'true');
+      exitDialog.innerHTML = `
+        <section class="modal-card native-exit-card" role="dialog" aria-modal="true" aria-labelledby="nativeExitTitle">
+          <h2 id="nativeExitTitle">Exit KaryaMitra?</h2>
+          <p>Do you really want to exit?</p>
+          <div class="native-exit-actions">
+            <button type="button" class="outline-btn" data-native-exit-cancel>Cancel</button>
+            <button type="button" class="primary-btn" data-native-exit-confirm>Exit</button>
+          </div>
+        </section>`;
+      document.body.appendChild(exitDialog);
+      exitDialog.querySelector('[data-native-exit-cancel]').addEventListener('click', () => {
+        exitDialog.classList.remove('open');
+        exitDialog.setAttribute('aria-hidden', 'true');
+      });
+      exitDialog.querySelector('[data-native-exit-confirm]').addEventListener('click', () => {
+        const result = App.exitApp();
+        if (result && typeof result.catch === 'function') {
+          result.catch(error => console.error('Could not exit the native app:', error));
+        }
+      });
+    }
+    exitDialog.classList.add('open');
+    exitDialog.setAttribute('aria-hidden', 'false');
+    exitDialog.querySelector('[data-native-exit-cancel]').focus();
+  };
+
+  const handleBackButton = () => {
+    if (closeOpenModal()) return;
+
+    const page = window.location.pathname.split('/').pop().toLowerCase();
+    const user = getCurrentUser();
+    const isLoggedIn = Boolean(user.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(user.email)));
+    if (isLoggedIn) {
+      if (page === 'help.html') {
+        window.location.replace('profile.html');
+      } else if (['services.html', 'work.html', 'community.html', 'profile.html'].includes(page)) {
+        window.location.replace('home.html');
+      } else if (page === 'home.html') {
+        showExitConfirmation();
+      } else {
+        window.location.replace('home.html');
+      }
+      return;
+    }
+
+    if (!page || page === 'index.html' || page === 'home.html') {
+      showExitConfirmation();
+    } else {
+      window.location.replace('index.html');
+    }
+  };
+
+  const listener = App.addListener('backButton', handleBackButton);
+  if (listener && typeof listener.catch === 'function') {
+    listener.catch(error => console.error('Could not register the native back button:', error));
+  }
 }
 
 // ========================================================
@@ -3672,7 +3768,7 @@ async function initCommunityPage() {
   }
   if (!data.posts || data.posts.length === 0) {
     setHyperlocalCountBadge(countBadge, data, '0 Updates');
-    list.innerHTML = '<div class="data-state">No posts in your neighborhood yet. Share the first update!</div>';
+    list.innerHTML = '<div class="data-state">No posts in your neighbourhood yet. Share the first update!</div>';
     const requestedCategory = new URLSearchParams(window.location.search).get('category');
     if (requestedCategory && CATEGORY_CATALOG.posts.some(category => category.name === requestedCategory)) {
       selectCatalogCategory('posts', requestedCategory);
@@ -3847,7 +3943,7 @@ function createCommunityCard(p) {
 
     card.querySelector('.call-btn').addEventListener('click', () => {
       announceVoiceAction('Opening contact options.');
-      dialPhoneNumber(p.phone, p.contactName || 'Neighbor');
+      dialPhoneNumber(p.phone, p.contactName || 'Neighbour');
     });
     card.querySelector('.message-listing-btn').addEventListener('click', () => {
       openListingChat({
@@ -5165,7 +5261,7 @@ function setupInteractivePostModal() {
         modal.classList.remove('open');
         announceVoiceAction('Your service post was accepted and published.');
         alert(proofResult.success
-          ? '🎉 Your Service has been listed live! Neighbors can now call and book you.' +
+          ? '🎉 Your Service has been listed live! Neighbours can now call and book you.' +
             (proofResult.skipped ? '' : ' Your live shop/work photo was uploaded for verification.')
           : 'Your service was published, but the verification photo could not be uploaded: ' + proofResult.error);
         clearListingProofCaptures();
@@ -5199,7 +5295,7 @@ function setupInteractivePostModal() {
       if (res && res.success) {
         modal.classList.remove('open');
         announceVoiceAction('Your community post was accepted and published.');
-        alert('🎉 Community Notice published live to the neighborhood feed!');
+        alert('🎉 Community Notice published live to the neighbourhood feed!');
         if (window.location.pathname.includes('community')) initCommunityPage();
         else window.location.href = 'community.html';
       } else {

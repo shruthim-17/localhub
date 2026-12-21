@@ -56,14 +56,14 @@ html, body {
   justify-content: center;
   background: #ffffff;
   opacity: 1;
-  visibility: visible;
+  visibility: hidden;
   transition: opacity 320ms ease;
 }
 
 #appLaunchSplash img {
   display: block;
-  width: min(190px, 60vw);
-  max-height: min(190px, 60vw);
+  width: min(200px, 70vw);
+  max-height: min(200px, 70vw);
   object-fit: contain;
 }
 
@@ -74,6 +74,10 @@ html, body {
 
 html.app-launch-splash-pending body {
   visibility: hidden;
+}
+
+html.app-launch-splash-pending #appLaunchSplash {
+  visibility: visible;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -191,6 +195,17 @@ button {
   justify-content: space-between;
   align-items: flex-start;
   gap: 1.25rem;
+}
+
+.page-title-group {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.page-title-group h1 {
+  margin: 0;
 }
 
 .page-topbar .eyebrow {
@@ -874,7 +889,12 @@ button {
   cursor: pointer;
   transition: all 220ms ease;
   box-shadow: var(--shadow-sm);
-  text-align: center;
+  text-align: left;
+}
+
+.profile-topbar .top-actions {
+  flex: 0 0 auto;
+  gap: 0.4rem;
 }
 
 .category-card:hover {
@@ -1188,6 +1208,13 @@ button {
 .profile-hero .profile-name-row h2,
 .profile-hero .profile-identity p,
 .profile-hero .profile-presence {
+  color: #fff;
+}
+
+.page-shell:not(.home-shell) > .page-topbar .page-title-group > .icon-btn,
+.help-page-shell .page-topbar .help-page-title > .icon-btn {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(255, 255, 255, 0.14);
   color: #fff;
 }
 
@@ -1712,6 +1739,11 @@ button {
   margin-bottom: 0;
 }
 
+.help-page-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .help-page-title .eyebrow {
   margin-bottom: 0.25rem;
 }
@@ -1794,10 +1826,29 @@ button {
 
 @media (max-width: 580px) {
   .help-page-shell .page-topbar {
-    align-items: flex-start;
+    align-items: center;
+    gap: 0.6rem;
   }
 
-  .help-page-shell .page-topbar > .outline-btn {
+  .help-page-title {
+    gap: 0.45rem;
+  }
+
+  .help-page-title .eyebrow {
+    font-size: 0.62rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .help-page-title h1 {
+    font-size: 1.18rem;
+  }
+
+  .help-page-shell .top-actions {
+    gap: 0.35rem;
+  }
+
+  .help-page-actions > .outline-btn {
     padding: 0.45rem 0.6rem;
     font-size: 0.78rem;
   }
@@ -2359,6 +2410,84 @@ button {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.divider::before,
+.divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.38);
+}
+
+.social-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  width: 100%;
+}
+
+.social-btn {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.22rem;
+  padding: 0.45rem 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.social-brand-mark {
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.google-social-btn .social-brand-mark {
+  background: conic-gradient(#4285f4 0 25%, #34a853 25% 50%, #fbbc05 50% 75%, #ea4335 75%);
+  background-clip: text;
+  color: transparent;
+  -webkit-background-clip: text;
+}
+
+.google-social-btn {
+  border-color: #bfdbfe;
+  color: #4285f4;
+}
+
+.apple-social-btn {
+  border-color: #cbd5e1;
+  color: #1f2937;
+}
+
+.whatsapp-social-btn {
+  border-color: #a7f3d0;
+  color: #128c7e;
+}
+
+.social-soon {
+  padding: 0.16rem 0.26rem;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 0.5rem;
+  font-weight: 800;
+  text-transform: uppercase;
 }
 
 .content-card.login-card {
@@ -5822,10 +5951,10 @@ h3,
 }
 
 .profile-topbar {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) 38px;
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
   min-height: 58px;
   margin: 0 -12px;
   padding: 9px 14px;
@@ -5835,12 +5964,19 @@ h3,
   box-shadow: 0 7px 18px rgba(6, 42, 104, 0.18);
 }
 
+.profile-page-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.6rem;
+}
+
 .profile-topbar h1 {
   margin: 0;
   color: #fff;
   font-size: 1.02rem;
   font-weight: 700;
-  text-align: center;
+  text-align: left;
 }
 
 .profile-back-btn,
@@ -5858,6 +5994,13 @@ h3,
 
 .profile-topbar .notification-btn {
   justify-self: end;
+}
+
+.profile-topbar .top-actions > .notification-btn,
+.profile-topbar .top-actions > .avatar-btn {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.11);
+  color: #fff;
 }
 
 .profile-topbar .notification-btn svg {
@@ -6347,9 +6490,11 @@ h3,
 .page-topbar .top-actions > .notification-btn,
 .page-topbar .top-actions > .avatar-btn,
 .page-topbar .top-actions > .icon-btn,
+.page-title-group > .icon-btn,
 .help-page-title > .icon-btn,
-.profile-topbar > .notification-btn,
-.profile-topbar > .profile-back-btn {
+.profile-topbar .top-actions > .notification-btn,
+.profile-topbar .top-actions > .avatar-btn,
+.profile-topbar .profile-page-title > .profile-back-btn {
   display: inline-flex;
   flex: 0 0 34px;
   align-items: center;
@@ -6366,13 +6511,19 @@ h3,
 
 .page-topbar .top-actions > .notification-btn svg,
 .page-topbar .top-actions > .avatar-btn svg,
-.profile-topbar > .notification-btn svg {
+.profile-topbar .top-actions > .notification-btn svg,
+.profile-topbar .top-actions > .avatar-btn svg {
   flex: 0 0 17px;
   width: 17px;
   height: 17px;
 }
 
 .page-topbar .top-actions > .avatar-btn svg {
+  stroke-width: 1.8;
+}
+
+.profile-topbar .top-actions > .avatar-btn svg {
+  stroke: #fff;
   stroke-width: 1.8;
 }
 
@@ -6453,6 +6604,45 @@ h3,
 
 .home-top-band .loc-edit-hint {
   white-space: nowrap;
+}
+
+.native-exit-card h2 {
+  margin: 0;
+  color: var(--text-main);
+}
+
+.native-exit-card p {
+  margin-top: 0.5rem;
+  color: var(--text-muted);
+}
+
+.native-exit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1.1rem;
+}
+
+@media (max-width: 580px) {
+  .home-shell .purpose-card h2 {
+    font-size: 1.14rem;
+  }
+
+  .home-shell .purpose-card p {
+    font-size: 0.94rem;
+  }
+
+  .home-shell .search-box input {
+    font-size: 0.94rem;
+  }
+
+  .home-shell .section-header h2 {
+    font-size: 1rem;
+  }
+
+  .home-shell .bottom-nav .nav-item span {
+    font-size: 0.78rem;
+  }
 }
 
 .post-form-section {

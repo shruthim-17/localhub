@@ -34,16 +34,12 @@
       window.__karyamitraSplashPending = true;
       document.documentElement.classList.add('app-launch-splash-pending');
       window.startKaryaMitraColdSplash = function (page) {
-        var splash = document.createElement('div');
-        var logo = document.createElement('img');
-        splash.id = 'appLaunchSplash';
-        splash.setAttribute('role', 'status');
-        splash.setAttribute('aria-label', 'KaryaMitra is starting');
-        logo.src = 'assets/karyamitra-logo.png';
-        logo.alt = 'KaryaMitra';
-        splash.appendChild(logo);
+        var splash = document.getElementById('appLaunchSplash');
+        if (!splash) {
+          console.error('The launch splash markup is missing.');
+          return;
+        }
         document.body.style.visibility = 'hidden';
-        document.body.insertBefore(splash, document.body.firstChild);
         splash.style.visibility = 'visible';
 
         window.setTimeout(function () {
@@ -82,6 +78,9 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body class="home-page">
+  <div id="appLaunchSplash" role="status" aria-label="KaryaMitra is starting">
+    <img src="assets/karyamitra-logo.png" alt="KaryaMitra" />
+  </div>
   <script>
     if (window.__karyamitraSplashPending && window.startKaryaMitraColdSplash) {
       window.startKaryaMitraColdSplash('home');
@@ -167,11 +166,11 @@
       <a href="community.html" class="purpose-card community-card">
         <div class="purpose-top">
           <div class="purpose-icon" data-category-icon="Community Notice"></div>
-          <span class="purpose-badge">NEIGHBORHOOD</span>
+          <span class="purpose-badge">NEIGHBOURHOOD</span>
         </div>
         <div>
           <h2>Community</h2>
-          <p>Share updates, emergency help requests, and local notices with neighbors.</p>
+          <p>Share updates, emergency help requests, and local notices with neighbours.</p>
         </div>
         <span class="purpose-arrow">→</span>
       </a>
@@ -208,7 +207,7 @@
     <section class="section-block">
       <div class="section-header">
         <div>
-          <p class="eyebrow">NEIGHBORHOOD UPDATES</p>
+          <p class="eyebrow">NEIGHBOURHOOD UPDATES</p>
           <h2>Recent community posts</h2>
         </div>
         <a href="community.html" class="link-button">See Community →</a>
@@ -311,7 +310,7 @@
             <div class="post-type-icon" style="color: #ff6b00; background: #fff7ed;">🤝</div>
             <div class="post-type-info">
               <h3>Community Help or Notice</h3>
-              <p>Ask for emergency blood/help, share neighborhood notices or events</p>
+              <p>Ask for emergency blood/help, share neighbourhood notices or events</p>
             </div>
             <span style="font-size: 1.2rem; color: var(--text-light); margin-left: auto;">→</span>
           </div>
@@ -543,7 +542,7 @@
         </div>
 
         <div class="form-group">
-          <label>Locality / Neighborhood *</label>
+          <label>Locality / Neighbourhood *</label>
           <input type="text" id="communityLocationInput" placeholder="Enter locality, city, and state" required />
         </div>
 

@@ -20,12 +20,20 @@
 
   <div class="page-shell">
     <header class="profile-topbar">
-      <a href="home.html" class="profile-back-btn" aria-label="Back to Home">←</a>
-      <h1>My Profile</h1>
-      <button class="notification-btn" id="openNotificationsBtn" type="button" aria-label="Notifications" title="Notifications">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
-        <span class="notification-badge" id="notifBadge" hidden>0</span>
-      </button>
+      <div class="profile-page-title">
+        <a href="home.html" class="profile-back-btn" aria-label="Back to Home" title="Back to Home">←</a>
+        <h1>Profile</h1>
+      </div>
+      <div class="top-actions">
+        <button class="notification-btn" id="openNotificationsBtn" type="button" aria-label="Notifications" title="Notifications">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
+          <span class="notification-badge" id="notifBadge" hidden>0</span>
+        </button>
+        <a href="profile.html" class="avatar-btn" id="userAvatarBtn" title="My Profile" aria-label="My Profile">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M5 20c.5-4 3-6 7-6s6.5 2 7 6" /></svg>
+          <span class="avatar-initial">M</span>
+        </a>
+      </div>
     </header>
 
     <section class="profile-user-card" aria-label="Your profile">

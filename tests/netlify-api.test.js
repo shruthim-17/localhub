@@ -998,6 +998,55 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(priorityResult.cityCount, 2);
   assert.equal(priorityResult.stateCount, 3);
   assert.equal(priorityResult.total, 4);
+
+  const narrowedPriorityPath = '/api/jobs?area=Kukatpally&city=Hyderabad&state=Telangana&q='
+    + encodeURIComponent(priorityListings[0].title);
+  const narrowedPriorityResponse = await request(
+    'GET',
+    '/.netlify/functions/api' + narrowedPriorityPath,
+    null,
+    narrowedPriorityPath
+  );
+  assert.equal(narrowedPriorityResponse.statusCode, 200, narrowedPriorityResponse.body);
+  const narrowedPriorityResult = JSON.parse(narrowedPriorityResponse.body);
+  assert.equal(narrowedPriorityResult.total, 1);
+  assert.equal(narrowedPriorityResult.areaCount, 1);
+  assert.equal(narrowedPriorityResult.cityCount, 1);
+  assert.equal(narrowedPriorityResult.stateCount, 1);
+
+  const locationCountListings = [
+    { type: 'job', endpoint: '/api/jobs', collection: 'jobs', title: 'Count Check Job' },
+    { type: 'service', endpoint: '/api/services', collection: 'services', title: 'Count Check Service' },
+    { type: 'community', endpoint: '/api/posts', collection: 'posts', title: 'Count Check Community' }
+  ];
+  const countCheckSuffix = String(Date.now());
+  for (const listing of locationCountListings) {
+    const title = listing.title + ' ' + countCheckSuffix;
+    const created = await request('POST', '/.netlify/functions/api/post', {
+      type: listing.type,
+      title,
+      category: 'Location Count Check',
+      contactName: account.name,
+      email: account.email,
+      phone: '+1 (555) 010-0200',
+      location: 'Kukatpally, Hyderabad, Telangana'
+    }, '/api/post');
+    assert.equal(created.statusCode, 200, created.body);
+
+    const locationQuery = '?area=Kukatpally&city=Hyderabad&state=Telangana&q=' + encodeURIComponent(title);
+    const listingResponse = await request(
+      'GET',
+      '/.netlify/functions/api' + listing.endpoint + locationQuery,
+      null,
+      listing.endpoint + locationQuery
+    );
+    assert.equal(listingResponse.statusCode, 200, listingResponse.body);
+    const result = JSON.parse(listingResponse.body);
+    assert.equal(result[listing.collection].length, 1);
+    assert.equal(result.areaCount, 1);
+    assert.equal(result.cityCount, 1);
+    assert.equal(result.stateCount, 1);
+  }
 });
 
 test('production refuses account and verification requests without persistent configuration', () => {

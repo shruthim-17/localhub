@@ -831,6 +831,14 @@ function rankListingsByLocation(listings, query) {
   return { listings: ranked, areaCount, cityCount, stateCount };
 }
 
+function countListingsByLocation(listings, query) {
+  return {
+    areaCount: listings.filter(listing => listingMatchesLocationPart(listing, query.area)).length,
+    cityCount: listings.filter(listing => listingMatchesLocationPart(listing, query.city || query.cityName)).length,
+    stateCount: listings.filter(listing => listingMatchesLocationPart(listing, query.state)).length
+  };
+}
+
 function countLiveCategories(records, field) {
   const counts = new Map();
   records.forEach(record => {
@@ -2143,15 +2151,14 @@ app.get(['/api/jobs', '/api/work'], async (req, res) => {
     );
   }
 
+  const locationCounts = countListingsByLocation(list, req.query);
   const jobsWithOwnerVerification = await addOwnerTrustMetadata(list);
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     success: true,
     jobs: jobsWithOwnerVerification,
     total: jobsWithOwnerVerification.length,
-    areaCount: rankedListings.areaCount,
-    cityCount: rankedListings.cityCount,
-    stateCount: rankedListings.stateCount,
+    ...locationCounts,
     categories
   });
 });
@@ -2231,15 +2238,14 @@ app.get('/api/services', async (req, res) => {
     );
   }
 
+  const locationCounts = countListingsByLocation(list, req.query);
   const servicesWithOwnerVerification = await addOwnerTrustMetadata(list);
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     success: true,
     services: servicesWithOwnerVerification,
     total: servicesWithOwnerVerification.length,
-    areaCount: rankedListings.areaCount,
-    cityCount: rankedListings.cityCount,
-    stateCount: rankedListings.stateCount,
+    ...locationCounts,
     categories
   });
 });
@@ -2268,15 +2274,14 @@ app.get(['/api/posts', '/api/community'], async (req, res) => {
     );
   }
 
+  const locationCounts = countListingsByLocation(list, req.query);
   const postsWithOwnerVerification = await addOwnerTrustMetadata(list);
   res.setHeader('Cache-Control', 'no-store');
   res.json({
     success: true,
     posts: postsWithOwnerVerification,
     total: postsWithOwnerVerification.length,
-    areaCount: rankedListings.areaCount,
-    cityCount: rankedListings.cityCount,
-    stateCount: rankedListings.stateCount,
+    ...locationCounts,
     categories
   });
 });
