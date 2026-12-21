@@ -752,7 +752,7 @@ function publicUser(user) {
     workerAvailable: user.workerAvailable === true,
     termsAcceptedAt: user.termsAcceptedAt || null,
     active, lastLoginAt: user.lastLoginAt || null,
-    notificationsClearedAt: user.notificationsClearedAt || null,
+    notificationsClearedAt: user.notificationsClearedAt ? new Date(user.notificationsClearedAt).toISOString() : null,
     experience: user.experience || '', skills: user.skills || '', bio: user.bio || '',
     verificationStatus: ['none', 'pending', 'verified'].includes(user.verificationStatus) ? user.verificationStatus : 'none',
     suspended: Boolean(user.suspended),
@@ -2089,7 +2089,11 @@ app.post('/api/notifications/clear', async (req, res) => {
   }
   if (!user) return res.status(404).json({ success: false, error: 'Profile not found.' });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ success: true, notificationsClearedAt: clearedAt, user: publicUser(user) });
+  res.json({
+    success: true,
+    notificationsClearedAt: clearedAt.toISOString(),
+    user: publicUser(user)
+  });
 });
 
 app.get('/api/messages/threads', async (req, res) => {

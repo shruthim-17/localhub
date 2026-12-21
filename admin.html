@@ -90,10 +90,9 @@
           </label>
         </div>
         <div class="admin-filter-chips" data-filter-group="support" role="group" aria-label="Filter support tickets by status">
-          <button type="button" class="admin-filter-chip active" data-status-filter="all" aria-pressed="true">All</button>
-          <button type="button" class="admin-filter-chip" data-status-filter="open" aria-pressed="false">Open</button>
-          <button type="button" class="admin-filter-chip" data-status-filter="assigned" aria-pressed="false">Assigned</button>
-          <button type="button" class="admin-filter-chip" data-status-filter="resolved" aria-pressed="false">Resolved</button>
+          <button type="button" class="admin-filter-chip active" data-status-filter="active" aria-pressed="true">Active (Open &amp; Assigned) <span data-filter-count="active">0</span></button>
+          <button type="button" class="admin-filter-chip" data-status-filter="resolved" aria-pressed="false">Resolved <span data-filter-count="resolved">0</span></button>
+          <button type="button" class="admin-filter-chip" data-status-filter="all" aria-pressed="false">All <span data-filter-count="all">0</span></button>
         </div>
         <div id="supportRequestList" class="support-ticket-list"></div>
       </section>
@@ -112,7 +111,7 @@
     const ticketSearchNode = document.getElementById('ticketNumberSearch');
     let overview = null;
     let reports = [];
-    const statusFilters = { listings: 'all', reports: 'all', help: 'all', support: 'all' };
+    const statusFilters = { listings: 'all', reports: 'all', help: 'all', support: 'active' };
 
     function bindStatusFilters() {
       document.querySelectorAll('[data-filter-group]').forEach(group => {
@@ -154,9 +153,13 @@
 
     async function apiRequest(path, options) {
       const response = await fetch('/api' + path, {
-        headers: { 'Content-Type': 'application/json', 'x-admin-key': keyInput.value.trim() },
-        cache: 'no-store',
-        ...options
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': keyInput.value.trim(),
+          ...(options && options.headers || {})
+        },
+        cache: 'no-store'
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'The request failed.');
@@ -403,8 +406,19 @@
     function renderSupport() {
       const filter = statusFilters.support;
       const ticketSearch = ticketSearchNode.value.trim().toLowerCase();
-      const tickets = (overview.supportRequests || []).filter(ticket => {
-        const statusMatches = filter === 'all' || ticket.status === filter;
+      const allTickets = overview.supportRequests || [];
+      const counts = {
+        active: allTickets.filter(ticket => ticket.status === 'open' || ticket.status === 'assigned').length,
+        resolved: allTickets.filter(ticket => ticket.status === 'resolved').length,
+        all: allTickets.length
+      };
+      document.querySelectorAll('[data-filter-group="support"] [data-filter-count]').forEach(count => {
+        count.textContent = String(counts[count.dataset.filterCount] || 0);
+      });
+      const tickets = allTickets.filter(ticket => {
+        const statusMatches = filter === 'all'
+          || filter === 'active' && (ticket.status === 'open' || ticket.status === 'assigned')
+          || filter === 'resolved' && ticket.status === 'resolved';
         const ticketNumber = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
         const searchable = [
           ticketNumber, ticket.name, ticket.email, ticket.issue,
@@ -414,7 +428,28 @@
         return statusMatches && (!ticketSearch || searchable.includes(ticketSearch));
       });
       document.getElementById('supportRequestList').innerHTML = tickets.length
-        ? tickets.map(ticket => `
+        ? tickets.map(ticket => {
+          const replies = ticket.replies || [];
+          const latestAgentReply = replies.slice().reverse().find(reply => reply.senderRole === 'agent');
+          const resolvedAt = ticket.resolvedAt || ticket.updatedAt || (latestAgentReply && latestAgentReply.createdAt);
+          if (ticket.status === 'resolved') {
+            return `
+            <article class="support-ticket support-ticket-resolved" data-ticket-id="${escapeHtml(ticket.id)}">
+              <div class="support-ticket-heading">
+                <strong>${escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6)))}</strong>
+                <span>${escapeHtml(ticket.name)} · ${escapeHtml(ticket.email || 'No email')}</span>
+              </div>
+              <section class="support-resolved-summary" aria-label="Resolved ticket">
+                <strong>✔ Resolved</strong>
+                <p><b>Agent:</b> ${escapeHtml(ticket.assignedAgent || (latestAgentReply && latestAgentReply.senderName) || 'Unassigned')}</p>
+                <p><b>Solution:</b> ${escapeHtml((latestAgentReply && latestAgentReply.message) || ticket.issue || 'No reply recorded.')}</p>
+                <small>Resolved ${escapeHtml(formatDate(resolvedAt))}</small>
+                <button class="outline-btn sm-btn reopen-ticket-btn" type="button">Reopen ticket</button>
+                <p class="admin-ticket-feedback" role="status" aria-live="polite"></p>
+              </section>
+            </article>`;
+          }
+          return `
             <article class="support-ticket" data-ticket-id="${escapeHtml(ticket.id)}">
               <div class="support-ticket-heading">
                 <strong>${escapeHtml(ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6)))} · ${escapeHtml(ticket.status)}</strong>
@@ -426,7 +461,7 @@
                   : `<div class="admin-chat-line admin-chat-line-user"><strong>Support request</strong><p>${escapeHtml(ticket.issue)}</p></div>`}
               </div>
               <div class="support-ticket-replies">
-                ${(ticket.replies || []).map(reply => `
+                ${replies.map(reply => `
                   <div class="support-ticket-reply">
                     <strong>${escapeHtml(reply.senderName)} · ${escapeHtml(reply.senderRole)}</strong>
                     <p>${escapeHtml(reply.message)}</p>
@@ -450,8 +485,25 @@
                 <button class="primary-btn" type="submit">Save updates</button>
                 <p class="admin-ticket-feedback" role="status" aria-live="polite"></p>
               </form>
-            </article>`).join('')
+            </article>`;
+        }).join('')
         : '<p class="tool-copy">No support requests match this filter.</p>';
+
+      document.querySelectorAll('.reopen-ticket-btn').forEach(button => button.addEventListener('click', async () => {
+        const ticketNode = button.closest('.support-ticket');
+        button.disabled = true;
+        try {
+          await apiRequest('/admin/support/requests/' + encodeURIComponent(ticketNode.dataset.ticketId), {
+            method: 'PATCH',
+            body: JSON.stringify({ status: 'open' })
+          });
+          await refreshDashboardData();
+          statusNode.textContent = 'Ticket reopened.';
+        } catch (error) {
+          button.disabled = false;
+          statusNode.textContent = error.message;
+        }
+      }));
 
       document.querySelectorAll('.admin-ticket-form').forEach(form => form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -478,12 +530,20 @@
           form.querySelector('textarea[name="message"]').value = '';
           ticketNode.querySelector('.support-ticket-heading strong').textContent =
             (result.request.ticketNumber || ('KM-' + String(result.request.id).slice(-6))) + ' · ' + result.request.status;
-          feedback.textContent = '✔ Ticket updated to ' + result.request.status;
-          statusNode.textContent = feedback.textContent;
+          if (result.request.status === 'resolved') {
+            statusNode.textContent = '✔ Ticket solved & moved to Resolved';
+            const resolvedFilter = document.querySelector('[data-filter-group="support"] [data-status-filter="resolved"]');
+            if (resolvedFilter) resolvedFilter.click();
+            await refreshDashboardData();
+            statusNode.textContent = '✔ Ticket solved & moved to Resolved';
+          } else {
+            feedback.textContent = '✔ Ticket updated to ' + result.request.status;
+            statusNode.textContent = feedback.textContent;
+          }
         } catch (error) {
           statusNode.textContent = error.message;
         } finally {
-          saveButton.disabled = false;
+          if (document.contains(form)) saveButton.disabled = false;
         }
       }));
     }
@@ -496,6 +556,14 @@
       renderReports();
     }
 
+    async function refreshDashboardData() {
+      const nextOverview = await apiRequest('/admin/overview');
+      const reportResult = await apiRequest('/admin/reports');
+      overview = nextOverview;
+      reports = reportResult.reports || [];
+      renderOverview();
+    }
+
     async function loadOverview() {
       if (!keyInput.value.trim()) {
         statusNode.textContent = 'Enter the admin key first.';
@@ -503,10 +571,7 @@
       }
       try {
         statusNode.textContent = 'Loading private dashboard...';
-        overview = await apiRequest('/admin/overview');
-        const reportResult = await apiRequest('/admin/reports');
-        reports = reportResult.reports || [];
-        renderOverview();
+        await refreshDashboardData();
         loginPanel.classList.add('hidden');
         dashboard.classList.remove('hidden');
         statusNode.textContent = '';

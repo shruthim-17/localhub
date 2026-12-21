@@ -1232,19 +1232,15 @@ function notificationClearStorageKey(email) {
   return 'karyamitraNotificationsClearedAt:' + String(email || '').trim().toLowerCase();
 }
 
-function parseNotificationTimestamp(value) {
-  const numeric = Number(value);
-  if (Number.isFinite(numeric) && numeric > 0) return numeric;
-  return new Date(value || 0).getTime() || 0;
-}
-
-async function clearNotificationsForUser(email) {
+async function clearNotificationsForUser(email, nowIso = new Date().toISOString()) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
-  const clearedAt = new Date().toISOString();
-  localStorage.setItem('karyamitraNotifClearedAt', clearedAt);
+  localStorage.setItem('karyamitraNotifClearedAt', nowIso);
   const localKey = notificationClearStorageKey(normalizedEmail);
-  localStorage.setItem(localKey, clearedAt);
-  updateNotificationBadge(0);
+  localStorage.setItem(localKey, nowIso);
+  const currentUser = getCurrentUser();
+  if (currentUser.email && currentUser.email.trim().toLowerCase() === normalizedEmail) {
+    storeCurrentUser({ ...currentUser, notificationsClearedAt: nowIso });
+  }
   const result = await fetchJson('/notifications/clear', {
     method: 'POST',
     body: JSON.stringify({ email: normalizedEmail })
@@ -1259,7 +1255,6 @@ async function clearNotificationsForUser(email) {
     localStorage.setItem(localKey, savedTimestamp);
     localStorage.setItem('karyamitraNotifClearedAt', savedTimestamp);
   }
-  const currentUser = getCurrentUser();
   if (currentUser.email && currentUser.email.trim().toLowerCase() === normalizedEmail && result.user) {
     storeCurrentUser({ ...currentUser, ...result.user });
   }
@@ -1274,49 +1269,60 @@ async function loadNotificationItems() {
     loadMySupportTickets(user.email).catch(() => [])
   ]);
   const email = user.email.toLowerCase();
-  const localClearTimestamp = Math.max(
-    parseNotificationTimestamp(localStorage.getItem('karyamitraNotifClearedAt')),
-    parseNotificationTimestamp(localStorage.getItem(notificationClearStorageKey(email)))
+  const clearedAtMs = Math.max(
+    Date.parse(user.notificationsClearedAt || '') || 0,
+    Date.parse(localStorage.getItem('karyamitraNotifClearedAt') || '') || 0,
+    Date.parse(localStorage.getItem(notificationClearStorageKey(email)) || '') || 0,
+    Date.parse(messageData && messageData.notificationsClearedAt || '') || 0
   );
-  const serverClearTimestamp = new Date(messageData && messageData.notificationsClearedAt || 0).getTime() || 0;
-  const clearedAt = Math.max(localClearTimestamp, serverClearTimestamp);
-  if (serverClearTimestamp > localClearTimestamp) {
-    localStorage.setItem(notificationClearStorageKey(email), String(serverClearTimestamp));
-  }
-  const items = (messageData && messageData.success ? messageData.threads : []).map(thread => {
-    const timestamp = new Date(thread.lastMessage && thread.lastMessage.createdAt || 0).getTime() || 0;
-    return {
+  const items = [];
+  (messageData && messageData.success ? messageData.threads : []).forEach(thread => {
+    const lastMessage = thread.lastMessage || {};
+    const item = { ...thread, createdAt: thread.createdAt || lastMessage.createdAt };
+    const rawTimestamp = item.updatedAt || item.lastMessageAt || item.createdAt;
+    const itemMs = Date.parse(rawTimestamp) || 0;
+    items.push({
       type: 'message',
       thread,
-      timestamp,
-      unread: Number(thread.unreadCount) > 0 && (!clearedAt || timestamp >= clearedAt),
+      rawTimestamp,
+      itemMs,
+      timestamp: itemMs,
+      senderEmail: lastMessage.senderEmail,
+      unread: Number(thread.unreadCount) > 0,
       text: notificationPreviewText(thread, email)
-    };
+    });
   });
   tickets.forEach(ticket => {
-    const replies = ticket.replies || [];
+    const replies = (ticket.replies || []).filter(reply => reply.senderRole === 'agent');
     if (!replies.length) return;
     const latestReply = replies[replies.length - 1];
-    const latestAgentTime = replies.filter(reply => reply.senderRole === 'agent')
-      .reduce((latest, reply) => Math.max(latest, new Date(reply.createdAt || 0).getTime() || 0), 0);
+    const item = { ...ticket, updatedAt: latestReply.createdAt || ticket.updatedAt };
+    const rawTimestamp = item.updatedAt || item.lastMessageAt || item.createdAt;
+    const itemMs = Date.parse(rawTimestamp) || 0;
     const lastReadAt = Number(localStorage.getItem(getSupportReadStorageKey(ticket.id)) || 0);
     const ticketNumber = ticket.ticketNumber || ('KM-' + String(ticket.id).slice(-6));
     items.push({
       type: 'support',
       ticket,
-      timestamp: new Date(latestReply.createdAt || ticket.updatedAt || 0).getTime() || 0,
-      unread: latestAgentTime > lastReadAt && (!clearedAt || latestAgentTime >= clearedAt),
+      rawTimestamp,
+      itemMs,
+      timestamp: itemMs,
+      senderEmail: latestReply.senderEmail || '',
+      unread: itemMs > lastReadAt,
       ticketNumber,
       text: (latestReply.senderRole === 'agent' ? '🧑‍💼 ' : '💬 ')
         + (latestReply.senderName || 'Support Agent') + ' replied on #' + ticketNumber
     });
   });
-  items.sort((left, right) => right.timestamp - left.timestamp);
-  const unread = items.filter(item => item.unread).length;
-  return { items: items.slice(0, 10), unread };
+  const visibleItems = items.filter(item => item.itemMs > clearedAtMs
+    && (!item.senderEmail || String(item.senderEmail).trim().toLowerCase() !== email));
+  visibleItems.sort((left, right) => right.timestamp - left.timestamp);
+  const unread = visibleItems.filter(item => item.unread).length;
+  return { items: visibleItems.slice(0, 10), unread };
 }
 
 async function openNotificationsModal() {
+  const clearRevision = notificationClearRevision;
   const user = getCurrentUser();
   if (!user.email) {
     alert('Sign in to view notifications.');
@@ -1352,12 +1358,21 @@ async function openNotificationsModal() {
   const clearButton = document.getElementById('clearNotificationsBtn');
   if (clearButton) clearButton.addEventListener('click', async () => {
     clearButton.disabled = true;
+    notificationClearRevision += 1;
+    const nowIso = new Date().toISOString();
+    localStorage.setItem('karyamitraNotifClearedAt', nowIso);
+    const currentUser = getCurrentUser();
+    storeCurrentUser({ ...currentUser, notificationsClearedAt: nowIso });
     document.getElementById('notificationsModal').querySelector('.notification-list').innerHTML = '<p class="tool-copy">All caught up!</p>';
     document.querySelectorAll('.notification-item.is-unread').forEach(item => item.classList.remove('is-unread'));
     updateNotificationBadge(0);
-    clearNotificationsForUser(user.email).catch(error => {
+    try {
+      await clearNotificationsForUser(user.email, nowIso);
+    } catch (error) {
       console.warn('Notifications could not be cleared:', error);
-    });
+    } finally {
+      clearButton.disabled = false;
+    }
   });
   document.querySelectorAll('.notification-item').forEach(button => button.addEventListener('click', () => {
     if (button.dataset.type === 'message') {
@@ -1374,7 +1389,7 @@ async function openNotificationsModal() {
       openSupportTicketChat(button.dataset.ticketId);
     }
   }));
-  updateNotificationBadge(result.unread);
+  if (clearRevision === notificationClearRevision) updateNotificationBadge(result.unread);
 }
 
 function updateNotificationBadge(count) {
@@ -1385,6 +1400,7 @@ function updateNotificationBadge(count) {
   badge.hidden = unread === 0;
 }
 
+let notificationClearRevision = 0;
 let notificationsRefreshTimer = null;
 let notificationsFocusBound = false;
 function setupNotifications() {
@@ -1395,9 +1411,10 @@ function setupNotifications() {
     button.addEventListener('click', openNotificationsModal);
   }
   const refresh = async () => {
+    const clearRevision = notificationClearRevision;
     try {
       const data = await loadNotificationItems();
-      updateNotificationBadge(data.unread);
+      if (clearRevision === notificationClearRevision) updateNotificationBadge(data.unread);
     } catch (error) {
       console.warn('Notifications could not be refreshed:', error);
     }
@@ -3180,7 +3197,7 @@ function findVoiceTarget(text) {
     { terms: ['home', 'dashboard'], href: 'home.html' },
     { terms: ['service', 'services', 'surveys', 'plumber', 'electrician', 'cleaner', 'carpenter'], href: 'services.html' },
     { terms: ['work', 'job', 'jobs', 'employment'], href: 'work.html' },
-    { terms: ['community', 'neighbourhood', 'neighborhood', 'notice'], href: 'community.html' },
+    { terms: ['community', 'neighbourhood', 'notice'], href: 'community.html' },
     { terms: ['profile', 'account', 'my details'], href: 'profile.html' },
     { terms: ['platform', 'details', 'about'], href: 'details.html' },
     { terms: ['login', 'log in', 'sign in'], href: 'index.html' }

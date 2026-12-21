@@ -707,7 +707,9 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     status: 'resolved'
   }, '/api/admin/support/requests/' + supportResult.ticketNumber, adminHeaders);
   assert.equal(resolvedTicket.statusCode, 200, resolvedTicket.body);
-  assert.equal(JSON.parse(resolvedTicket.body).request.status, 'resolved');
+  const resolvedTicketRecord = JSON.parse(resolvedTicket.body).request;
+  assert.equal(resolvedTicketRecord.status, 'resolved');
+  assert.ok(resolvedTicketRecord.updatedAt);
   const resolvedTicketReply = await request('POST', '/.netlify/functions/api/support/requests/' + supportRequestId + '/reply', {
     email: applicantAccount.email,
     message: 'This resolved reply should be rejected.'
@@ -723,7 +725,9 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   );
   assert.equal(adminTicketList.statusCode, 200, adminTicketList.body);
   assert.equal(adminTicketList.headers['cache-control'], 'no-store');
-  assert.equal(JSON.parse(adminTicketList.body).requests[0].replies.length, 2);
+  const resolvedListedTicket = JSON.parse(adminTicketList.body).requests.find(item => item.id === supportRequestId);
+  assert.equal(resolvedListedTicket.status, 'resolved');
+  assert.equal(resolvedListedTicket.replies.length, 2);
 
   const firstDirectMessage = await request('POST', '/.netlify/functions/api/messages', {
     listingType: 'service',
@@ -780,7 +784,9 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     email: applicantAccount.email
   }, '/api/notifications/clear');
   assert.equal(clearedNotifications.statusCode, 200, clearedNotifications.body);
-  assert.ok(JSON.parse(clearedNotifications.body).notificationsClearedAt);
+  const clearedNotificationsResult = JSON.parse(clearedNotifications.body);
+  assert.match(clearedNotificationsResult.notificationsClearedAt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.equal(clearedNotificationsResult.user.notificationsClearedAt, clearedNotificationsResult.notificationsClearedAt);
   const participantInboxAfterClear = JSON.parse((await request(
     'GET',
     '/.netlify/functions/api/messages/threads?email=' + encodeURIComponent(applicantAccount.email),
@@ -925,6 +931,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.ok(overview.helpLogs.some(log => log.question === 'How do I use Telugu voice?' && log.userEmail === applicantAccount.email));
   assert.ok(overview.supportRequests.some(ticket => ticket.id === supportRequestId
     && ticket.ticketNumber === supportResult.ticketNumber
+    && ticket.status === 'resolved'
     && ticket.chatHistory.length === supportHistory.length
     && ticket.replies.length === 2));
 
