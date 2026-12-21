@@ -2166,7 +2166,8 @@ button {
   backdrop-filter: blur(8px);
   display: grid;
   place-items: center;
-  padding: 1.25rem;
+  padding: 12px;
+  box-sizing: border-box;
   z-index: 3000;
   opacity: 0;
   pointer-events: none;
@@ -2179,7 +2180,11 @@ button {
 }
 
 .modal-card {
-  width: min(100%, 460px);
+  width: 100%;
+  max-width: min(460px, calc(100vw - 24px));
+  box-sizing: border-box;
+  overflow-x: hidden;
+  margin: 0 auto;
   background: #ffffff;
   border-radius: var(--radius-xl);
   padding: 1.75rem;
@@ -2208,12 +2213,19 @@ button {
 }
 
 .city-chips-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
   gap: 0.65rem;
 }
 
 .city-chip {
+  flex: 1 1 120px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   background: var(--surface-subtle);
   border: 1px solid var(--surface-border);
   border-radius: var(--radius-sm);
@@ -2230,6 +2242,28 @@ button {
   background: var(--primary);
   color: #ffffff;
   border-color: var(--primary);
+}
+
+#locationModal .modal-card > div:last-child > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#locationModal #customCityInput {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  width: 0 !important;
+  box-sizing: border-box;
+}
+
+#locationModal #saveCustomLocBtn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* ========================================================
@@ -6310,21 +6344,36 @@ h3,
   color: #fff;
 }
 
-.top-actions .notification-btn,
-.top-actions .avatar-btn,
-.profile-topbar .notification-btn {
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
+.page-topbar .top-actions > .notification-btn,
+.page-topbar .top-actions > .avatar-btn,
+.page-topbar .top-actions > .icon-btn,
+.help-page-title > .icon-btn,
+.profile-topbar > .notification-btn,
+.profile-topbar > .profile-back-btn {
+  display: inline-flex;
+  flex: 0 0 34px;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 999px;
+  box-sizing: border-box;
   box-shadow: none;
 }
 
-.top-actions .notification-btn svg,
-.top-actions .avatar-btn svg,
-.profile-topbar .notification-btn svg {
+.page-topbar .top-actions > .notification-btn svg,
+.page-topbar .top-actions > .avatar-btn svg,
+.profile-topbar > .notification-btn svg {
+  flex: 0 0 17px;
   width: 17px;
   height: 17px;
+}
+
+.page-topbar .top-actions > .avatar-btn svg {
+  stroke-width: 1.8;
 }
 
 .home-top-band .page-topbar {
@@ -6370,12 +6419,12 @@ h3,
   display: flex;
   flex: 0 1 auto;
   width: fit-content;
-  max-width: 145px;
+  max-width: calc(100vw - 130px);
   min-width: 0;
   height: auto;
   margin: 0;
-  padding: 4px 10px;
-  gap: 5px;
+  padding: 3px 9px;
+  gap: 4px;
   font-size: 0.74rem;
   box-sizing: border-box;
 }
@@ -6386,14 +6435,20 @@ h3,
 }
 
 .home-top-band #homeSubtext {
-  flex: 0 1 96px;
+  flex: 0 1 auto;
   min-width: 0;
-  max-width: 96px;
+  max-width: calc(100vw - 170px);
   overflow: hidden;
   color: #ffffff;
   opacity: 1;
-  text-overflow: clip;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.home-top-band #homeSubtext.location-name-long {
+  font-size: 0.63rem;
 }
 
 .home-top-band .loc-edit-hint {

@@ -2688,7 +2688,9 @@ function setupLocationManager() {
     if (!parts.length) parts.push(...String(location || '').split(',').map(part => part.trim()).filter(Boolean));
     let activePart = 0;
     const showPart = () => {
-      subtext.textContent = parts.length ? parts[activePart] : 'Set your location';
+      const displayedLocation = parts.length ? parts[activePart] : 'Set your location';
+      subtext.textContent = displayedLocation;
+      subtext.classList.toggle('location-name-long', displayedLocation.length > 14);
       subtext.title = parts.join(' · ') || 'Set your location';
       subtext.classList.remove('location-roll-active');
       void subtext.offsetWidth;
@@ -2812,7 +2814,6 @@ function setupLocationManager() {
     localStorage.setItem('karyamitraLocationMeta', JSON.stringify({ location: loc, ...meta }));
     localStorage.setItem('karyamitraLocType', type);
     renderLocation(loc, meta);
-    if (statusPill) statusPill.textContent = type;
     
     const profLoc = document.getElementById('profileLoc');
     if (profLoc) profLoc.textContent = '📍 ' + loc;
