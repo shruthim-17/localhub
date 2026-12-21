@@ -120,14 +120,28 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(JSON.parse(applicantRegistration.body).user.location, '');
 
   const loginChallenge = await getChallenge();
+  const loginWithoutTerms = await request('POST', '/.netlify/functions/api/login', {
+    email: account.email,
+    password: account.password,
+    termsAccepted: false,
+    challengeId: loginChallenge.challengeId,
+    challengeAnswer: loginChallenge.code
+  }, '/api/login');
+  assert.equal(loginWithoutTerms.statusCode, 400, loginWithoutTerms.body);
+  assert.match(JSON.parse(loginWithoutTerms.body).error, /accept the Terms of Service and Privacy Policy/i);
+
   const login = await request('POST', '/.netlify/functions/api/login', {
     email: account.email,
     password: account.password,
+    termsAccepted: true,
     challengeId: loginChallenge.challengeId,
     challengeAnswer: loginChallenge.code
   }, '/api/login');
   assert.equal(login.statusCode, 200, login.body);
-  assert.equal(JSON.parse(login.body).user.voiceEnabled, false);
+  const loggedInUser = JSON.parse(login.body).user;
+  assert.equal(loggedInUser.voiceEnabled, false);
+  assert.ok(Number.isFinite(Date.parse(loggedInUser.termsAcceptedAt)));
+  assert.ok(Date.parse(loggedInUser.termsAcceptedAt) >= Date.parse(registeredUser.termsAcceptedAt));
 
   const heartbeatStartedAt = Date.now();
   const heartbeat = await request('POST', '/.netlify/functions/api/user/heartbeat', {
@@ -201,6 +215,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const resetLogin = await request('POST', '/.netlify/functions/api/login', {
     email: account.email,
     password: account.password,
+    termsAccepted: true,
     challengeId: resetLoginChallenge.challengeId,
     challengeAnswer: resetLoginChallenge.code
   }, '/api/login');
@@ -211,6 +226,9 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     type: 'job',
     title: jobTitle,
     category: 'Live Category Filter',
+    salary: '500/hr',
+    date: '2026-12-24',
+    time: '09:30',
     contactName: account.name,
     email: account.email.toUpperCase(),
     phone: '+1 (555) 010-0200',
@@ -220,6 +238,9 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const jobRecord = JSON.parse(job.body).job;
   assert.equal(jobRecord.ownerEmail, account.email);
   assert.equal(jobRecord.ownerPhone, '+15550100200');
+  assert.equal(jobRecord.date, '2026-12-24');
+  assert.equal(jobRecord.time, '09:30');
+  assert.equal(jobRecord.timing, '2026-12-24 · 09:30');
   assert.equal(jobRecord.city, 'Hyderabad');
   assert.equal(jobRecord.state, 'Telangana');
   const categorySearch = await request(
@@ -543,6 +564,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const applicantLogin = await request('POST', '/.netlify/functions/api/login', {
     email: applicantAccount.email,
     password: applicantAccount.password,
+    termsAccepted: true,
     challengeId: applicantLoginChallenge.challengeId,
     challengeAnswer: applicantLoginChallenge.code
   }, '/api/login');
@@ -681,10 +703,11 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   } finally {
     Date.now = actualNow;
   }
-  const resolvedTicket = await request('PATCH', '/.netlify/functions/api/admin/support/requests/' + supportRequestId, {
+  const resolvedTicket = await request('PATCH', '/.netlify/functions/api/admin/support/requests/' + supportResult.ticketNumber, {
     status: 'resolved'
-  }, '/api/admin/support/requests/' + supportRequestId, adminHeaders);
+  }, '/api/admin/support/requests/' + supportResult.ticketNumber, adminHeaders);
   assert.equal(resolvedTicket.statusCode, 200, resolvedTicket.body);
+  assert.equal(JSON.parse(resolvedTicket.body).request.status, 'resolved');
   const resolvedTicketReply = await request('POST', '/.netlify/functions/api/support/requests/' + supportRequestId + '/reply', {
     email: applicantAccount.email,
     message: 'This resolved reply should be rejected.'
@@ -699,6 +722,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     adminHeaders
   );
   assert.equal(adminTicketList.statusCode, 200, adminTicketList.body);
+  assert.equal(adminTicketList.headers['cache-control'], 'no-store');
   assert.equal(JSON.parse(adminTicketList.body).requests[0].replies.length, 2);
 
   const firstDirectMessage = await request('POST', '/.netlify/functions/api/messages', {
@@ -924,6 +948,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const suspendedLogin = await request('POST', '/.netlify/functions/api/login', {
     email: applicantAccount.email,
     password: applicantAccount.password,
+    termsAccepted: true,
     challengeId: suspendedLoginChallenge.challengeId,
     challengeAnswer: suspendedLoginChallenge.code
   }, '/api/login');

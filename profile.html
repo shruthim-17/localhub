@@ -381,12 +381,24 @@
     <!-- Floating Bottom Navigation -->
     <nav class="bottom-nav">
       <a href="home.html" class="nav-item" title="Home"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8v9h-6v-6H9v6H3Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 20v-6h6v6" fill="none" stroke="#ff6b00" stroke-width="1.8"/></svg><span>Home</span></a>
-      <a href="services.html" class="nav-item" title="Services"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6a5 5 0 0 0-6.3 6.3L3 17l4 4 4.7-4.7A5 5 0 0 0 18 10l-3 3-4-4Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.7" stroke-linejoin="round"/><path d="m14 6 4-3 4 4-3 4" fill="none" stroke="#ff6b00" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Services</span></a>
-      <button class="nav-item post-btn" id="openPostSheetBtn" type="button" title="Post"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#fff7ed" stroke="#ff6b00" stroke-width="1.8"/><path d="M12 7v10M7 12h10" stroke="#0b4ec4" stroke-width="2" stroke-linecap="round"/></svg><span>Post</span></button>
-      <a href="work.html" class="nav-item" title="Work"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-13 5h18m-11 0v2h4v-2" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Work</span></a>
-      <a href="community.html" class="nav-item" title="Community"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-5l-4 3v-3H6a2 2 0 0 1-2-2Z" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10h8m-8 3h5" stroke="#ff6b00" stroke-width="1.7" stroke-linecap="round"/></svg><span>Community</span></a>
-      <a href="profile.html" class="nav-item active" title="Profile"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M4 21a8 8 0 0 1 16 0" fill="#fff7ed" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg><span>Profile</span></a>
+      <button class="nav-item post-btn" id="openPostSheetBtn" type="button" title="Create a post"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#fff7ed" stroke="#ff6b00" stroke-width="1.8"/><path d="M12 7v10M7 12h10" stroke="#0b4ec4" stroke-width="2" stroke-linecap="round"/></svg><span>Post</span></button>
+      <button class="nav-item" id="openCatalogBtn" type="button" title="Browse catalog"><svg class="profile-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><rect x="14" y="3" width="7" height="7" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><rect x="3" y="14" width="7" height="7" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><rect x="14" y="14" width="7" height="7" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/></svg><span>Catalog</span></button>
     </nav>
+  </div>
+
+  <div class="catalog-modal-overlay" id="catalogModal" aria-hidden="true">
+    <section class="catalog-modal-card" role="dialog" aria-modal="true" aria-labelledby="catalogModalTitle">
+      <header class="catalog-modal-header">
+        <div><p class="eyebrow">DISCOVER LOCAL</p><h2 id="catalogModalTitle">KaryaMitra Catalog</h2></div>
+        <button class="icon-btn" type="button" id="closeCatalogModalBtn" aria-label="Close Catalog">×</button>
+      </header>
+      <div class="catalog-modal-tabs" role="tablist" aria-label="Catalog categories">
+        <button type="button" role="tab" data-catalog-tab="services" aria-selected="true">Services</button>
+        <button type="button" role="tab" data-catalog-tab="jobs" aria-selected="false">Work</button>
+        <button type="button" role="tab" data-catalog-tab="posts" aria-selected="false">Community</button>
+      </div>
+      <div class="catalog-modal-cards" id="catalogCardsGrid"></div>
+    </section>
   </div>
 
   <div class="profile-feature-modal" id="profileFeatureModal" hidden>
@@ -473,28 +485,36 @@
           <p class="otp-verification-status" data-proof-status role="status" aria-live="polite"></p>
         </details>
 
-        <div class="form-group">
-          <label>Job Title / Name of Work *</label>
-          <input type="text" id="jobTitleInput" placeholder="Enter job title" required />
-        </div>
-        <div class="form-group">
-          <label for="jobCategoryInput">Category</label>
-          <input type="text" id="jobCategoryInput" list="jobCategoryOptions" maxlength="100" placeholder="Choose an active category or add one" />
-          <datalist id="jobCategoryOptions"></datalist>
-        </div>
-
-        <div class="form-row">
+        <section class="post-form-section post-form-core" aria-label="Job details">
+          <h3>Job details</h3>
           <div class="form-group">
-            <label>Salary / Pay *</label>
+            <label>Job Title / Name of Work *</label>
+            <input type="text" id="jobTitleInput" placeholder="Enter job title" required />
+          </div>
+          <div class="form-group">
+          <label for="jobCategoryInput">Category</label>
+          <select id="jobCategoryInput"><option value="">Choose a job category (optional)</option></select>
+          </div>
+
+          <div class="form-group">
+            <label>Salary / Pay (₹) *</label>
             <input type="text" id="jobSalaryInput" placeholder="Enter salary or pay range" required />
           </div>
-          <div class="form-group">
-            <label>Date & Timing *</label>
-            <input type="text" id="jobTimingInput" placeholder="Enter shift timing" required />
+          <div class="form-row">
+            <div class="form-group">
+              <label for="jobDateInput">Date *</label>
+              <input type="date" id="jobDateInput" required />
+            </div>
+            <div class="form-group">
+              <label for="jobTimeInput">Time *</label>
+              <input type="time" id="jobTimeInput" required />
+            </div>
           </div>
-        </div>
+        </section>
 
-        <div class="form-row">
+        <section class="post-form-section" aria-label="Contact and job details">
+          <h3>Contact &amp; details</h3>
+          <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
             <input type="text" id="jobPosterNameInput" placeholder="Enter your name" required />
@@ -514,6 +534,7 @@
           <label>Job Description & Requirements</label>
           <textarea id="jobDescInput" placeholder="Describe the work tasks, requirements, shift timings, and payout terms..."></textarea>
         </div>
+        </section>
 
         <div class="form-actions-row">
           <button type="button" class="outline-btn back-to-type-btn">← Back</button>
@@ -554,24 +575,38 @@
           <p class="otp-verification-status" data-proof-status role="status" aria-live="polite"></p>
         </details>
 
-        <div class="form-row">
+        <section class="post-form-section post-form-core" aria-label="Service details">
+          <h3>Service details</h3>
+          <div class="form-row">
           <div class="form-group">
             <label>Service Category *</label>
-            <input id="serviceCategorySelect" list="serviceCategoryOptions" maxlength="100" placeholder="Enter a category from active listings or add one" required />
-            <datalist id="serviceCategoryOptions"></datalist>
+            <select id="serviceCategorySelect" required><option value="">Choose a service category</option></select>
           </div>
           <div class="form-group">
-            <label>Pricing / Rate *</label>
+            <label>Pricing / Rate (₹) *</label>
             <input type="text" id="servicePriceInput" placeholder="Enter service rate" required />
           </div>
         </div>
 
-        <div class="form-group">
+          <div class="form-group">
           <label>Service Title / Specialty *</label>
           <input type="text" id="serviceTitleInput" placeholder="Enter service title" required />
-        </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="serviceDateInput">Date (optional)</label>
+              <input type="date" id="serviceDateInput" />
+            </div>
+            <div class="form-group">
+              <label for="serviceTimeInput">Time (optional)</label>
+              <input type="time" id="serviceTimeInput" />
+            </div>
+          </div>
+        </section>
 
-        <div class="form-row">
+        <section class="post-form-section" aria-label="Service contact and details">
+          <h3>Contact &amp; details</h3>
+          <div class="form-row">
           <div class="form-group">
             <label>Provider / Business Name *</label>
             <input type="text" id="serviceProviderNameInput" placeholder="Enter provider name" required />
@@ -591,6 +626,7 @@
           <label>Experience & Service Details</label>
           <textarea id="serviceDescInput" placeholder="Describe your experience, warranty, speed of response, and tools available..."></textarea>
         </div>
+        </section>
 
         <div class="form-actions-row">
           <button type="button" class="outline-btn back-to-type-btn">← Back</button>
@@ -605,18 +641,32 @@
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>
         </div>
 
-        <div class="form-group">
+        <section class="post-form-section post-form-core" aria-label="Community post details">
+          <h3>Post details</h3>
+          <div class="form-group">
           <label>Post Type / Category *</label>
-          <input id="communityCategorySelect" list="communityCategoryOptions" maxlength="100" placeholder="Enter a category from active posts or add one" required />
-          <datalist id="communityCategoryOptions"></datalist>
-        </div>
+          <select id="communityCategorySelect" required><option value="">Choose a community category</option></select>
+          </div>
 
-        <div class="form-group">
+          <div class="form-group">
           <label>Post Title *</label>
           <input type="text" id="communityTitleInput" placeholder="Enter notice title" required />
-        </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="communityDateInput">Date (optional)</label>
+              <input type="date" id="communityDateInput" />
+            </div>
+            <div class="form-group">
+              <label for="communityTimeInput">Time (optional)</label>
+              <input type="time" id="communityTimeInput" />
+            </div>
+          </div>
+        </section>
 
-        <div class="form-row">
+        <section class="post-form-section" aria-label="Community contact and details">
+          <h3>Contact &amp; details</h3>
+          <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
             <input type="text" id="communityNameInput" placeholder="Enter your name" required />
@@ -636,6 +686,7 @@
           <label>Message / Details *</label>
           <textarea id="communityDescInput" placeholder="Write full details about the notice, emergency help required, or event timings..." required></textarea>
         </div>
+        </section>
 
         <div class="form-actions-row">
           <button type="button" class="outline-btn back-to-type-btn">← Back</button>

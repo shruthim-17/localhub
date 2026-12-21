@@ -118,10 +118,6 @@
                 <label for="fullName">Full Name</label>
                 <input id="fullName" type="text" placeholder="Enter your full name" autocomplete="name" />
               </div>
-              <label class="terms-agreement" for="termsAgreement">
-                <input id="termsAgreement" type="checkbox" required />
-                <span>I agree to the <a href="#terms-of-service" data-legal-open="terms">Terms of Service</a> &amp; <a href="#privacy-policy" data-legal-open="privacy">Privacy Policy</a></span>
-              </label>
             </div>
 
             <!-- Email Address -->
@@ -175,6 +171,13 @@
               <input id="captchaChallengeId" type="hidden" />
             </div>
 
+            <div class="terms-agreement-box" id="termsConsentBox">
+              <div class="terms-agreement">
+                <input id="acceptTermsCheckbox" type="checkbox" required aria-label="I agree to the Terms of Service and Privacy Policy" />
+                <span><label for="acceptTermsCheckbox">I agree to the</label> <a href="#terms-of-service" data-legal-open="terms">Terms of Service</a> and <a href="#privacy-policy" data-legal-open="privacy">Privacy Policy</a></span>
+              </div>
+            </div>
+
             <!-- Primary Action Button -->
             <button type="submit" class="primary-btn" id="submitAuthBtn">Login to KaryaMitra</button>
             <p class="auth-status" id="authStatus" role="status" aria-live="polite"></p>
@@ -185,30 +188,6 @@
             </div>
           </form>
         </div>
-
-        <section class="login-social-section" aria-label="Other sign-in options">
-          <div class="divider"><span>or continue with</span></div>
-
-          <div class="social-buttons">
-            <button type="button" class="social-btn google" id="googleLoginBtn">
-              <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="googleIconGradient" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b4ec4" /><stop offset=".48" stop-color="#0b4ec4" /><stop offset="1" stop-color="#f59e0b" /></linearGradient></defs><circle cx="12" cy="12" r="10" fill="url(#googleIconGradient)" /><text x="12" y="16" text-anchor="middle" fill="#fff" font-size="13" font-weight="800" font-family="Arial">G</text></svg>
-              <span class="social-label">Google</span>
-              <small>Soon</small>
-            </button>
-            <button type="button" class="social-btn apple" id="appleLoginBtn">
-              <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.8c0-2 1.6-3 1.7-3.1a3.7 3.7 0 0 0-2.9-1.6c-1.2-.1-2.4.7-3  .7-.7 0-1.7-.7-2.7-.7a4 4 0 0 0-3.4 2.1c-1.4 2.5-.4 6.1 1 8.1.7 1 1.5 2.1 2.5 2.1s1.3-.7 2.6-.7 1.7.7 2.7.7 1.7-1 2.4-2a9.3 9.3 0 0 0 1.1-2.2 3.5 3.5 0 0 1-2-3.4ZM14.5 6.9a3.7 3.7 0 0 0 .9-2.7 3.8 3.8 0 0 0-2.5 1.3 3.4 3.4 0 0 0-.9 2.6 3.2 3.2 0 0 0 2.5-1.2Z" /></svg>
-              <span class="social-label">Apple</span>
-              <small>Soon</small>
-            </button>
-            <button type="button" class="social-btn whatsapp" id="whatsappLoginBtn">
-              <svg class="social-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a9.8 9.8 0 0 0-8.4 14.8L2.3 22l5.4-1.4A10 10 0 1 0 12 2Zm0 17.8a8 8 0 0 1-4.1-1.1l-.3-.2-3.2.8.9-3.1-.2-.3A8 8 0 1 1 12 19.8Zm4.4-6c-.2-.1-1.3-.7-1.5-.7s-.4-.1-.5.1-.6.7-.8.8-.3.1-.5 0a6.6 6.6 0 0 1-1.8-1.1 6.7 6.7 0 0 1-1.2-1.5c-.1-.2 0-.3.1-.4l.4-.5.2-.4c.1-.1 0-.3 0-.4s-.5-1.2-.7-1.6-.4-.3-.5-.3h-.5c-.2 0-.4.1-.6.3s-.8.8-.8 1.9.8 2.2.9 2.3a8 8 0 0 0 3 2.7c.4.2.8.4 1.1.5.5.2.9.2 1.2.2.4-.1 1.3-.5 1.5-1s.2-.9.2-1-.1-.1-.3-.2Z" /></svg>
-              <span class="social-label">WhatsApp</span>
-              <small>Soon</small>
-            </button>
-          </div>
-
-          <p class="footer-text">By continuing, you agree to our <a href="#terms-of-service" data-legal-open="terms">Terms of Service</a> and <a href="#privacy-policy" data-legal-open="privacy">Privacy Policy</a>.</p>
-        </section>
 
       </div>
     </main>

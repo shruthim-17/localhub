@@ -21,8 +21,7 @@
   <div class="page-shell">
     <header class="page-topbar">
       <div>
-        <p class="eyebrow">NEED A SERVICE</p>
-        <h1>Trusted professionals, ready now.</h1>
+        <h1>Services</h1>
       </div>
       <div class="top-actions">
         <a href="home.html" class="icon-btn" title="Back to Home">←</a>
@@ -87,11 +86,8 @@
     <!-- Floating Bottom Navigation -->
     <nav class="bottom-nav">
       <a href="home.html" class="nav-item" title="Home">🏠<span>Home</span></a>
-      <a href="services.html" class="nav-item active" title="Services">🛠️<span>Services</span></a>
-      <button class="nav-item post-btn" id="openPostSheetBtn" type="button" title="Post">➕<span>Post</span></button>
-      <a href="work.html" class="nav-item" title="Work">💼<span>Work</span></a>
-      <a href="community.html" class="nav-item" title="Community">🤝<span>Community</span></a>
-      <a href="profile.html" class="nav-item" title="Profile">👤<span>Profile</span></a>
+      <button class="nav-item post-btn" id="openPostSheetBtn" type="button" title="Create a post">＋<span>Post</span></button>
+      <button class="nav-item" id="bottomOpenCatalogBtn" type="button" title="Browse catalog">▦<span>Catalog</span></button>
     </nav>
   </div>
 
@@ -184,28 +180,36 @@
           <p class="otp-verification-status" data-proof-status role="status" aria-live="polite"></p>
         </details>
 
-        <div class="form-group">
-          <label>Job Title / Name of Work *</label>
-          <input type="text" id="jobTitleInput" placeholder="Enter job title" required />
-        </div>
-        <div class="form-group">
-          <label for="jobCategoryInput">Category</label>
-          <input type="text" id="jobCategoryInput" list="jobCategoryOptions" maxlength="100" placeholder="Choose an active category or add one" />
-          <datalist id="jobCategoryOptions"></datalist>
-        </div>
-
-        <div class="form-row">
+        <section class="post-form-section post-form-core" aria-label="Job details">
+          <h3>Job details</h3>
           <div class="form-group">
-            <label>Salary / Pay *</label>
+            <label>Job Title / Name of Work *</label>
+            <input type="text" id="jobTitleInput" placeholder="Enter job title" required />
+          </div>
+          <div class="form-group">
+          <label for="jobCategoryInput">Category</label>
+          <select id="jobCategoryInput"><option value="">Choose a job category (optional)</option></select>
+          </div>
+
+          <div class="form-group">
+            <label>Salary / Pay (₹) *</label>
             <input type="text" id="jobSalaryInput" placeholder="Enter salary or pay range" required />
           </div>
-          <div class="form-group">
-            <label>Date & Timing *</label>
-            <input type="text" id="jobTimingInput" placeholder="Enter shift timing" required />
+          <div class="form-row">
+            <div class="form-group">
+              <label for="jobDateInput">Date *</label>
+              <input type="date" id="jobDateInput" required />
+            </div>
+            <div class="form-group">
+              <label for="jobTimeInput">Time *</label>
+              <input type="time" id="jobTimeInput" required />
+            </div>
           </div>
-        </div>
+        </section>
 
-        <div class="form-row">
+        <section class="post-form-section" aria-label="Contact and job details">
+          <h3>Contact &amp; details</h3>
+          <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
             <input type="text" id="jobPosterNameInput" placeholder="Enter your name" required />
@@ -225,6 +229,7 @@
           <label>Job Description & Requirements</label>
           <textarea id="jobDescInput" placeholder="Describe the work tasks, requirements, shift timings, and payout terms..."></textarea>
         </div>
+        </section>
 
         <div class="form-actions-row">
           <button type="button" class="outline-btn back-to-type-btn">← Back</button>
@@ -265,24 +270,38 @@
           <p class="otp-verification-status" data-proof-status role="status" aria-live="polite"></p>
         </details>
 
-        <div class="form-row">
+        <section class="post-form-section post-form-core" aria-label="Service details">
+          <h3>Service details</h3>
+          <div class="form-row">
           <div class="form-group">
             <label>Service Category *</label>
-            <input id="serviceCategorySelect" list="serviceCategoryOptions" maxlength="100" placeholder="Enter a category from active listings or add one" required />
-            <datalist id="serviceCategoryOptions"></datalist>
+            <select id="serviceCategorySelect" required><option value="">Choose a service category</option></select>
           </div>
           <div class="form-group">
-            <label>Pricing / Rate *</label>
+            <label>Pricing / Rate (₹) *</label>
             <input type="text" id="servicePriceInput" placeholder="Enter service rate" required />
           </div>
         </div>
 
-        <div class="form-group">
+          <div class="form-group">
           <label>Service Title / Specialty *</label>
           <input type="text" id="serviceTitleInput" placeholder="Enter service title" required />
-        </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="serviceDateInput">Date (optional)</label>
+              <input type="date" id="serviceDateInput" />
+            </div>
+            <div class="form-group">
+              <label for="serviceTimeInput">Time (optional)</label>
+              <input type="time" id="serviceTimeInput" />
+            </div>
+          </div>
+        </section>
 
-        <div class="form-row">
+        <section class="post-form-section" aria-label="Service contact and details">
+          <h3>Contact &amp; details</h3>
+          <div class="form-row">
           <div class="form-group">
             <label>Provider / Business Name *</label>
             <input type="text" id="serviceProviderNameInput" placeholder="Enter provider name" required />
@@ -302,6 +321,7 @@
           <label>Experience & Service Details</label>
           <textarea id="serviceDescInput" placeholder="Describe your experience, warranty, speed of response, and tools available..."></textarea>
         </div>
+        </section>
 
         <div class="form-actions-row">
           <button type="button" class="outline-btn back-to-type-btn">← Back</button>
@@ -316,18 +336,32 @@
           <button class="icon-btn close-modal-step-btn" type="button">✕</button>
         </div>
 
-        <div class="form-group">
+        <section class="post-form-section post-form-core" aria-label="Community post details">
+          <h3>Post details</h3>
+          <div class="form-group">
           <label>Post Type / Category *</label>
-          <input id="communityCategorySelect" list="communityCategoryOptions" maxlength="100" placeholder="Enter a category from active posts or add one" required />
-          <datalist id="communityCategoryOptions"></datalist>
-        </div>
+          <select id="communityCategorySelect" required><option value="">Choose a community category</option></select>
+          </div>
 
-        <div class="form-group">
+          <div class="form-group">
           <label>Post Title *</label>
           <input type="text" id="communityTitleInput" placeholder="Enter notice title" required />
-        </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label for="communityDateInput">Date (optional)</label>
+              <input type="date" id="communityDateInput" />
+            </div>
+            <div class="form-group">
+              <label for="communityTimeInput">Time (optional)</label>
+              <input type="time" id="communityTimeInput" />
+            </div>
+          </div>
+        </section>
 
-        <div class="form-row">
+        <section class="post-form-section" aria-label="Community contact and details">
+          <h3>Contact &amp; details</h3>
+          <div class="form-row">
           <div class="form-group">
             <label>Your Name *</label>
             <input type="text" id="communityNameInput" placeholder="Enter your name" required />
@@ -347,6 +381,7 @@
           <label>Message / Details *</label>
           <textarea id="communityDescInput" placeholder="Write full details about the notice, emergency help required, or event timings..." required></textarea>
         </div>
+        </section>
 
         <div class="form-actions-row">
           <button type="button" class="outline-btn back-to-type-btn">← Back</button>

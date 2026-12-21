@@ -224,6 +224,8 @@ const jobSchema = new mongoose.Schema({
   title: String,
   category: String,
   salary: String,
+  date: String,
+  time: String,
   timing: String,
   location: String,
   area: String,
@@ -245,6 +247,9 @@ const serviceSchema = new mongoose.Schema({
   category: String,
   icon: String,
   price: String,
+  date: String,
+  time: String,
+  timing: String,
   providerName: String,
   phone: String,
   ownerPhone: String,
@@ -272,6 +277,9 @@ const postSchema = new mongoose.Schema({
   category: String,
   title: String,
   detail: String,
+  date: String,
+  time: String,
+  timing: String,
   contactName: String,
   phone: String,
   ownerPhone: String,
@@ -556,6 +564,9 @@ app.post('/api/login', async (req, res) => {
   if (!normalizedEmail || !trimmedPassword) {
     return res.status(400).json({ success: false, error: 'Email and password are required.' });
   }
+  if (req.body.termsAccepted !== true) {
+    return res.status(400).json({ success: false, error: 'You must accept the Terms of Service and Privacy Policy to log in.' });
+  }
 
   if (!consumeLoginChallenge(challengeId, challengeAnswer)) {
     return res.status(400).json({ success: false, error: 'Enter the current security code correctly.' });
@@ -578,13 +589,18 @@ app.post('/api/login', async (req, res) => {
   }
 
   const lastLoginAt = new Date();
-  if (mongoReady) await User.updateOne({ email: normalizedEmail }, { $set: { lastLoginAt } });
-  else user.lastLoginAt = lastLoginAt;
+  const termsAcceptedAt = new Date();
+  if (mongoReady) {
+    await User.updateOne({ email: normalizedEmail }, { $set: { lastLoginAt, termsAcceptedAt } });
+  } else {
+    user.lastLoginAt = lastLoginAt;
+    user.termsAcceptedAt = termsAcceptedAt;
+  }
 
   res.json({
     success: true,
     message: 'Logged in successfully!',
-    user: publicUser({ ...user, lastLoginAt })
+    user: publicUser({ ...user, lastLoginAt, termsAcceptedAt })
   });
 });
 
@@ -1627,6 +1643,7 @@ function adminAuthorized(req, res) {
 }
 
 app.use('/api/admin', (req, res, next) => {
+  if (req.method === 'GET') res.setHeader('Cache-Control', 'no-store');
   if (!adminAuthorized(req, res)) return;
   next();
 });
@@ -1847,17 +1864,20 @@ app.get('/api/admin/support/requests', async (req, res) => {
 app.patch('/api/admin/support/requests/:id', async (req, res) => {
   if (storageUnavailable(res, 'Support requests')) return;
   const requestId = Number(req.params.id);
+  const ticketNumber = String(req.params.id || '').trim().toUpperCase();
   const allowedStatuses = ['open', 'assigned', 'resolved'];
   const updates = {};
   if (req.body.status !== undefined) {
-    if (!allowedStatuses.includes(req.body.status)) return res.status(400).json({ success: false, error: 'Choose open, assigned, or resolved status.' });
-    updates.status = req.body.status;
+    const status = String(req.body.status).trim().toLowerCase();
+    if (!allowedStatuses.includes(status)) return res.status(400).json({ success: false, error: 'Choose open, assigned, or resolved status.' });
+    updates.status = status;
   }
   if (req.body.assignedAgent !== undefined) updates.assignedAgent = String(req.body.assignedAgent || '').trim().slice(0, 100);
   let agentReply = null;
-  if (req.body.message !== undefined) {
-    const message = String(req.body.message || '').trim();
-    if (!message || message.length > 5000) return res.status(400).json({ success: false, error: 'Agent reply must be between 1 and 5,000 characters.' });
+  const replyText = req.body.reply !== undefined ? req.body.reply : req.body.message;
+  if (replyText !== undefined && String(replyText || '').trim()) {
+    const message = String(replyText).trim();
+    if (message.length > 5000) return res.status(400).json({ success: false, error: 'Agent reply must be 5,000 characters or fewer.' });
     agentReply = {
       id: Date.now(),
       senderRole: 'agent',
@@ -1871,9 +1891,13 @@ app.patch('/api/admin/support/requests/:id', async (req, res) => {
   if (mongoReady) {
     const update = { $set: { ...updates, updatedAt: new Date() } };
     if (agentReply) update.$push = { replies: agentReply };
-    ticket = await SupportRequest.findOneAndUpdate({ id: requestId }, update, { new: true });
+    const match = Number.isSafeInteger(requestId)
+      ? { $or: [{ id: requestId }, { ticketNumber }] }
+      : { ticketNumber };
+    ticket = await SupportRequest.findOneAndUpdate(match, update, { new: true });
   } else {
-    ticket = supportRecords.find(item => item.id === requestId);
+    ticket = supportRecords.find(item => (Number.isSafeInteger(requestId) && Number(item.id) === requestId)
+      || String(item.ticketNumber || formatSupportTicketNumber(item.id)).toUpperCase() === ticketNumber);
     if (ticket) {
       Object.assign(ticket, updates, { updatedAt: new Date().toISOString() });
       if (agentReply) {
@@ -2477,7 +2501,7 @@ app.get('/api/search', async (req, res) => {
 app.post('/api/post', async (req, res) => {
   if (storageUnavailable(res, 'Posting')) return;
 
-  const { type, title, detail, description, salary, timing, price, category, location, phone, contactName, name, email } = req.body;
+  const { type, title, detail, description, salary, timing, date, time, price, category, location, phone, contactName, name, email } = req.body;
   const postType = String(type || 'job').trim().toLowerCase();
   const postTitle = String(title || '').trim();
   const postDesc = String(description || detail || '').trim();
@@ -2486,6 +2510,9 @@ app.post('/api/post', async (req, res) => {
   const contactPhone = String(phone || '').trim();
   const ownerPhone = normalizePhone(contactPhone);
   const postLocation = String(location || '').trim();
+  const postDate = String(date || '').trim();
+  const postTime = String(time || '').trim();
+  const postTiming = [postDate, postTime].filter(Boolean).join(' · ') || String(timing || '').trim();
   const parsedLocation = parseLocationMeta(postLocation);
   const locationMeta = {};
   for (const [field, fallback] of Object.entries(parsedLocation)) {
@@ -2516,7 +2543,9 @@ app.post('/api/post', async (req, res) => {
       title: postTitle,
       category: String(category || '').trim().slice(0, 100),
       salary: String(salary || '').trim(),
-      timing: String(timing || '').trim(),
+      date: postDate,
+      time: postTime,
+      timing: postTiming,
       location: postLocation,
       ...locationMeta,
       phone: contactPhone,
@@ -2548,6 +2577,9 @@ app.post('/api/post', async (req, res) => {
       category: cat,
       icon: iconMap[cat] || '🛠️',
       price: String(price || '').trim(),
+      date: postDate,
+      time: postTime,
+      timing: postTiming,
       providerName: contactPerson,
       phone: contactPhone,
       ownerPhone,
@@ -2573,6 +2605,9 @@ app.post('/api/post', async (req, res) => {
     category: String(category || '').trim(),
     title: postTitle,
     detail: postDesc,
+    date: postDate,
+    time: postTime,
+    timing: postTiming,
     contactName: contactPerson,
     phone: contactPhone,
     ownerPhone,

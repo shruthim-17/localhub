@@ -1232,10 +1232,18 @@ function notificationClearStorageKey(email) {
   return 'karyamitraNotificationsClearedAt:' + String(email || '').trim().toLowerCase();
 }
 
+function parseNotificationTimestamp(value) {
+  const numeric = Number(value);
+  if (Number.isFinite(numeric) && numeric > 0) return numeric;
+  return new Date(value || 0).getTime() || 0;
+}
+
 async function clearNotificationsForUser(email) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
+  const clearedAt = new Date().toISOString();
+  localStorage.setItem('karyamitraNotifClearedAt', clearedAt);
   const localKey = notificationClearStorageKey(normalizedEmail);
-  localStorage.setItem(localKey, String(Date.now()));
+  localStorage.setItem(localKey, clearedAt);
   updateNotificationBadge(0);
   const result = await fetchJson('/notifications/clear', {
     method: 'POST',
@@ -1246,7 +1254,11 @@ async function clearNotificationsForUser(email) {
     return null;
   }
   const serverTimestamp = new Date(result.notificationsClearedAt || (result.user && result.user.notificationsClearedAt) || 0).getTime();
-  if (serverTimestamp > 0) localStorage.setItem(localKey, String(serverTimestamp));
+  if (serverTimestamp > 0) {
+    const savedTimestamp = new Date(serverTimestamp).toISOString();
+    localStorage.setItem(localKey, savedTimestamp);
+    localStorage.setItem('karyamitraNotifClearedAt', savedTimestamp);
+  }
   const currentUser = getCurrentUser();
   if (currentUser.email && currentUser.email.trim().toLowerCase() === normalizedEmail && result.user) {
     storeCurrentUser({ ...currentUser, ...result.user });
@@ -1262,7 +1274,10 @@ async function loadNotificationItems() {
     loadMySupportTickets(user.email).catch(() => [])
   ]);
   const email = user.email.toLowerCase();
-  const localClearTimestamp = Number(localStorage.getItem(notificationClearStorageKey(email)) || 0);
+  const localClearTimestamp = Math.max(
+    parseNotificationTimestamp(localStorage.getItem('karyamitraNotifClearedAt')),
+    parseNotificationTimestamp(localStorage.getItem(notificationClearStorageKey(email)))
+  );
   const serverClearTimestamp = new Date(messageData && messageData.notificationsClearedAt || 0).getTime() || 0;
   const clearedAt = Math.max(localClearTimestamp, serverClearTimestamp);
   if (serverClearTimestamp > localClearTimestamp) {
@@ -1307,10 +1322,6 @@ async function openNotificationsModal() {
     alert('Sign in to view notifications.');
     return;
   }
-  const clearRequest = clearNotificationsForUser(user.email).catch(error => {
-    console.warn('Notifications could not be cleared:', error);
-    return null;
-  });
   let result;
   try {
     result = await loadNotificationItems();
@@ -1329,20 +1340,24 @@ async function openNotificationsModal() {
       <span class="notification-item-dot" aria-hidden="true"></span>
       <span class="notification-item-content"><strong>${escapeHtml(targetName)}</strong><span>${escapeHtml(item.text)}</span><small>${escapeHtml(formatFullDateTime(item.timestamp))}</small></span>
     </button>`;
-  }).join('') : '<p class="tool-copy">You are all caught up. New messages and support replies will show here.</p>';
+  }).join('') : '<p class="tool-copy">All caught up!</p>';
   showCustomModal('🔔 Notifications', `
-    <div class="notification-modal-actions">
-      <button class="outline-btn" id="clearNotificationsBtn" type="button">Clear notifications</button>
+    <div id="notificationsModal">
+      <div class="notification-modal-actions">
+        <button class="outline-btn" id="clearNotificationsBtn" type="button">Clear</button>
+      </div>
+      <div class="notification-list">${rows}</div>
     </div>
-    <div class="notification-list">${rows}</div>
   `);
   const clearButton = document.getElementById('clearNotificationsBtn');
-  if (clearButton) clearButton.addEventListener('click', () => {
+  if (clearButton) clearButton.addEventListener('click', async () => {
+    clearButton.disabled = true;
+    document.getElementById('notificationsModal').querySelector('.notification-list').innerHTML = '<p class="tool-copy">All caught up!</p>';
+    document.querySelectorAll('.notification-item.is-unread').forEach(item => item.classList.remove('is-unread'));
+    updateNotificationBadge(0);
     clearNotificationsForUser(user.email).catch(error => {
       console.warn('Notifications could not be cleared:', error);
     });
-    document.querySelectorAll('.notification-item.is-unread').forEach(item => item.classList.remove('is-unread'));
-    updateNotificationBadge(0);
   });
   document.querySelectorAll('.notification-item').forEach(button => button.addEventListener('click', () => {
     if (button.dataset.type === 'message') {
@@ -1526,9 +1541,9 @@ function getListingTrustBadges(listing) {
 }
 
 function formatRupeeAmount(value) {
-  const amount = String(value || '').trim();
+  const amount = value == null ? '' : String(value).trim();
   if (!amount || !/\d/.test(amount)) return amount || 'Price not specified';
-  if (/^₹/.test(amount)) return amount;
+  if (/^₹\s*/.test(amount)) return '₹' + amount.replace(/^₹\s*/, '');
   if (/^(?:rs\.?|inr)\s*/i.test(amount)) return '₹' + amount.replace(/^(?:rs\.?|inr)\s*/i, '');
   return '₹' + amount;
 }
@@ -1550,6 +1565,7 @@ function openListingDetailsModal(card, listing, type) {
     : (listing.description || '');
   const amount = type === 'job' ? formatRupeeAmount(listing.salary)
     : type === 'service' ? formatRupeeAmount(listing.price) : '';
+  const listingTiming = [listing.date, listing.time].filter(Boolean).join(' · ') || listing.timing;
   const actions = type === 'job'
     ? owned ? [['helper-found-btn', '✅ Found Helper'], ['delete-job-btn', 'Delete']]
       : [['apply-btn', 'Apply'], ['call-employer-btn', 'Call'], ['message-listing-btn', 'Message'], ['report-listing-btn', 'Report']]
@@ -1574,7 +1590,9 @@ function openListingDetailsModal(card, listing, type) {
       <div class="listing-details-meta">
         <span><strong>Posted by</strong> ${escapeHtml(posterName || 'Community member')}</span>
         <span><strong>Locality</strong> ${escapeHtml(listing.location || 'Not specified')}</span>
-        ${type === 'job' && listing.timing ? `<span><strong>Timing</strong> ${escapeHtml(listing.timing)}</span>` : ''}
+        ${listing.date ? `<span><strong>Date</strong> ${escapeHtml(listing.date)}</span>` : ''}
+        ${listing.time ? `<span><strong>Time</strong> ${escapeHtml(listing.time)}</span>` : ''}
+        ${!listing.date && !listing.time && listingTiming ? `<span><strong>Date &amp; time</strong> ${escapeHtml(listingTiming)}</span>` : ''}
         <span><strong>Posted</strong> ${escapeHtml(formatActivityTime(listing.createdAt))}</span>
       </div>
       <div class="listing-details-trust">${getListingTrustBadges(listing) || '<span class="listing-trust-badge">No verification badges</span>'}</div>
@@ -2007,6 +2025,7 @@ function setupCategoryCatalogControls() {
 
   const modal = document.getElementById('catalogModal');
   const openButton = document.getElementById('openCatalogBtn');
+  const bottomOpenButton = document.getElementById('bottomOpenCatalogBtn');
   const closeButton = document.getElementById('closeCatalogModalBtn');
   const cardsGrid = document.getElementById('catalogCardsGrid');
   const currentPageType = window.location.pathname.includes('services')
@@ -2077,6 +2096,7 @@ function setupCategoryCatalogControls() {
   }
 
   if (openButton) openButton.addEventListener('click', openCatalog);
+  if (bottomOpenButton) bottomOpenButton.addEventListener('click', openCatalog);
   if (closeButton) closeButton.addEventListener('click', closeCatalog);
   if (modal) {
     modal.addEventListener('click', event => {
@@ -2408,7 +2428,7 @@ function initAuthPage() {
   const authHeading = document.getElementById('authHeading');
   const authDesc = document.getElementById('authSectionDescription');
   const authExtraFields = document.getElementById('authExtraFields');
-  const termsAgreement = document.getElementById('termsAgreement');
+  const termsAgreement = document.getElementById('acceptTermsCheckbox');
   const confirmPasswordGroup = document.getElementById('confirmPasswordGroup');
   const submitBtn = document.getElementById('submitAuthBtn');
   const togglePassBtn = document.getElementById('togglePasswordBtn');
@@ -2419,7 +2439,12 @@ function initAuthPage() {
   const captchaInput = document.getElementById('captchaInput');
   const captchaChallengeId = document.getElementById('captchaChallengeId');
   const refreshCaptchaBtn = document.getElementById('refreshCaptchaBtn');
-  if (termsAgreement) termsAgreement.required = false;
+  if (termsAgreement) {
+    termsAgreement.required = true;
+    termsAgreement.addEventListener('invalid', () => {
+      showAuthStatus('Please agree to the Terms of Service and Privacy Policy.');
+    });
+  }
   const authStatus = document.getElementById('authStatus');
   const forgotPasswordControl = document.getElementById('forgotPasswordControl');
   const forgotPasswordBtn = document.getElementById('forgotPasswordBtn');
@@ -2475,7 +2500,6 @@ function initAuthPage() {
         if (authDesc) authDesc.textContent = 'Sign in to explore services, work opportunities, and your local community.';
         if (authExtraFields) authExtraFields.classList.add('hidden');
         if (confirmPasswordGroup) confirmPasswordGroup.classList.add('hidden');
-        if (termsAgreement) termsAgreement.required = false;
         if (forgotPasswordControl) forgotPasswordControl.classList.remove('hidden');
         if (submitBtn) submitBtn.textContent = 'Login to KaryaMitra';
       } else {
@@ -2483,7 +2507,6 @@ function initAuthPage() {
         if (authDesc) authDesc.textContent = 'Join KaryaMitra to find verified services, flexible jobs, and neighborhood help.';
         if (authExtraFields) authExtraFields.classList.remove('hidden');
         if (confirmPasswordGroup) confirmPasswordGroup.classList.remove('hidden');
-        if (termsAgreement) termsAgreement.required = true;
         if (forgotPasswordControl) forgotPasswordControl.classList.add('hidden');
         if (submitBtn) submitBtn.textContent = 'Create My Account';
       }
@@ -2521,19 +2544,15 @@ function initAuthPage() {
     });
   }
 
-  ['googleLoginBtn', 'appleLoginBtn', 'whatsappLoginBtn'].forEach(btnId => {
-    const btn = document.getElementById(btnId);
-    if (btn) {
-      btn.addEventListener('click', () => {
-        alert('This sign-in method is not configured yet. Please use email and password.');
-      });
-    }
-  });
-
   if (authForm) {
     authForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       clearAuthStatus();
+
+      if (!termsAgreement || !termsAgreement.checked) {
+        showAuthStatus('Please agree to the Terms of Service and Privacy Policy.');
+        return;
+      }
 
       const challengeAnswer = captchaInput ? captchaInput.value.trim().toUpperCase() : '';
       if (!captchaChallengeId?.value || !challengeAnswer) {
@@ -2555,11 +2574,6 @@ function initAuthPage() {
 
         if (!fullName) {
           showAuthStatus('Please enter your full name.');
-          return;
-        }
-
-        if (!termsAgreement || !termsAgreement.checked) {
-          showAuthStatus('Please agree to the Terms of Service and Privacy Policy.');
           return;
         }
 
@@ -2613,7 +2627,13 @@ function initAuthPage() {
 
         const res = await fetchJson('/login', {
           method: 'POST',
-          body: JSON.stringify({ email, password, challengeId: captchaChallengeId.value, challengeAnswer })
+          body: JSON.stringify({
+            email,
+            password,
+            termsAccepted: true,
+            challengeId: captchaChallengeId.value,
+            challengeAnswer
+          })
         });
 
         submitBtn.disabled = false;
@@ -2660,7 +2680,6 @@ function setupLocationManager() {
   const customCityInput = document.getElementById('customCityInput');
   const saveCustomLocBtn = document.getElementById('saveCustomLocBtn');
   const subtext = document.getElementById('homeSubtext');
-  const statusPill = document.getElementById('locStatusPill');
   const activeLocations = document.getElementById('activeLocationOptions');
   const renderLocation = (location, locationMeta) => {
     if (!subtext) return;
@@ -2687,7 +2706,6 @@ function setupLocationManager() {
 
   const savedLoc = localStorage.getItem('karyamitraLocation') || getCurrentUser().location || '';
   renderLocation(savedLoc);
-  if (statusPill) statusPill.textContent = localStorage.getItem('karyamitraLocType') || (savedLoc ? 'SET' : '—');
 
   if (!openModalBtn || !modal) return;
 
@@ -3671,19 +3689,25 @@ async function initCommunityPage() {
 }
 
 function setupDynamicPostCategoryOptions() {
-  const fillDatalist = (id, categories) => {
-    const datalist = document.getElementById(id);
-    if (!datalist) return;
-    datalist.replaceChildren();
+  const fillOptions = (id, optionListId, categories, placeholder) => {
+    const control = document.getElementById(id);
+    if (!control) return;
+    const target = control.tagName === 'SELECT'
+      ? control
+      : document.getElementById(optionListId);
+    if (!target) return;
+    target.replaceChildren();
+    if (control.tagName === 'SELECT') target.appendChild(new Option(placeholder, ''));
     (categories || []).forEach(category => {
       const option = document.createElement('option');
       option.value = category.name;
-      datalist.appendChild(option);
+      if (control.tagName === 'SELECT') option.textContent = category.name;
+      target.appendChild(option);
     });
   };
-  fillDatalist('serviceCategoryOptions', CATEGORY_CATALOG.services);
-  fillDatalist('jobCategoryOptions', CATEGORY_CATALOG.jobs);
-  fillDatalist('communityCategoryOptions', CATEGORY_CATALOG.posts);
+  fillOptions('serviceCategorySelect', 'serviceCategoryOptions', CATEGORY_CATALOG.services, 'Choose a service category');
+  fillOptions('jobCategoryInput', 'jobCategoryOptions', CATEGORY_CATALOG.jobs, 'Choose a job category (optional)');
+  fillOptions('communityCategorySelect', 'communityCategoryOptions', CATEGORY_CATALOG.posts, 'Choose a community category');
 }
 
 async function triggerCommunitySearch(query) {
@@ -3736,7 +3760,7 @@ function createCommunityCard(p) {
     <div class="listing-card-summary">
       <div class="listing-card-heading"><span class="listing-category-pill">${escapeHtml(category || 'Community')}</span></div>
       <h3>${escapeHtml(p.title || 'Community update')}</h3>
-      <p class="listing-card-snippet">${escapeHtml(p.detail || p.content || 'Open to read this community update.')}</p>
+      <p class="listing-card-snippet">${escapeHtml(String(p.detail || p.content || 'Open to read this community update.').slice(0, 100))}</p>
       <p class="listing-card-meta">Posted ${escapeHtml(formatActivityTime(p.createdAt))}<span>Tap for details</span></p>
     </div>
     <div class="listing-card-actions-hidden">
@@ -5084,7 +5108,9 @@ function setupInteractivePostModal() {
         category: document.getElementById('jobCategoryInput')?.value.trim() || '',
         title: document.getElementById('jobTitleInput').value.trim(),
         salary: document.getElementById('jobSalaryInput').value.trim(),
-        timing: document.getElementById('jobTimingInput').value.trim(),
+        date: document.getElementById('jobDateInput')?.value || '',
+        time: document.getElementById('jobTimeInput')?.value || '',
+        timing: document.getElementById('jobTimingInput')?.value.trim() || '',
         contactName: document.getElementById('jobPosterNameInput').value.trim(),
         phone: document.getElementById('jobPhoneInput').value.trim(),
         email: user.email || '',
@@ -5121,6 +5147,8 @@ function setupInteractivePostModal() {
         category: document.getElementById('serviceCategorySelect').value,
         title: document.getElementById('serviceTitleInput').value.trim(),
         price: document.getElementById('servicePriceInput').value.trim(),
+        date: document.getElementById('serviceDateInput')?.value || '',
+        time: document.getElementById('serviceTimeInput')?.value || '',
         contactName: document.getElementById('serviceProviderNameInput').value.trim(),
         phone: document.getElementById('servicePhoneInput').value.trim(),
         email: user.email || '',
@@ -5155,6 +5183,8 @@ function setupInteractivePostModal() {
         type: 'community',
         category: document.getElementById('communityCategorySelect').value,
         title: document.getElementById('communityTitleInput').value.trim(),
+        date: document.getElementById('communityDateInput')?.value || '',
+        time: document.getElementById('communityTimeInput')?.value || '',
         contactName: document.getElementById('communityNameInput').value.trim(),
         phone: document.getElementById('communityPhoneInput').value.trim(),
         email: user.email || '',

@@ -2603,113 +2603,6 @@ button {
   display: block;
 }
 
-.divider {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  color: rgba(241, 245, 249, 0.78);
-  font-size: 0.78rem;
-}
-
-.divider::before,
-.divider::after {
-  content: '';
-  height: 1px;
-  flex: 1;
-  background: rgba(226, 232, 240, 0.38);
-}
-
-.login-social-section {
-  display: grid;
-  gap: 0.8rem;
-  width: 100%;
-}
-
-.social-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.55rem;
-}
-
-.social-btn {
-  position: relative;
-  min-width: 96px;
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  padding: 0.4rem 0.8rem;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 999px;
-  background: #fff;
-  color: #334155;
-  cursor: pointer;
-  font: inherit;
-}
-
-.social-btn.google {
-  border-color: #dbeafe;
-  background: #ffffff;
-  color: #1e293b;
-}
-
-.social-btn.apple {
-  border-color: rgba(255, 255, 255, 0.2);
-  background: #111827;
-  color: #fff;
-}
-
-.social-btn.whatsapp {
-  border-color: #0b4ec4;
-  background: #0b4ec4;
-  color: #fff;
-}
-
-.social-icon {
-  width: 19px;
-  height: 19px;
-  flex: 0 0 19px;
-}
-
-.social-btn.apple .social-icon,
-.social-btn.whatsapp .social-icon {
-  color: #fff;
-}
-
-.social-label {
-  font-size: 0.75rem;
-  font-weight: 800;
-}
-
-.social-btn small {
-  position: absolute;
-  top: -7px;
-  right: 4px;
-  padding: 0.08rem 0.3rem;
-  border: 1px solid #bfdbfe;
-  border-radius: 999px;
-  background: #eff6ff;
-  color: #0b4ec4;
-  font-size: 0.52rem;
-  font-weight: 800;
-}
-
-.footer-text {
-  margin: 0;
-  color: rgba(241, 245, 249, 0.72);
-  font-size: 0.72rem;
-  line-height: 1.5;
-  text-align: center;
-}
-
-.footer-text a {
-  color: #ffffff;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
 /* ========================================================
    DETAILS & PLATFORM SHOWCASE PAGE (details.html)
    ======================================================== */
@@ -3178,19 +3071,20 @@ button {
   display: flex;
   align-items: flex-start;
   gap: 0.55rem;
-  margin: 0.7rem 0;
+  margin: 0;
   color: var(--text-muted);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   line-height: 1.45;
 }
 
 .terms-agreement input {
   flex: 0 0 auto;
-  margin-top: 0.2rem;
+  width: 18px;
+  height: 18px;
+  margin: 0.05rem 0 0;
 }
 
-.terms-agreement a,
-.footer-text a {
+.terms-agreement a {
   color: #0b4ec4;
   font-weight: 700;
 }
@@ -4268,15 +4162,15 @@ body {
 }
 
 .home-main-title {
-  font-size: 1.1rem !important;
+  font-size: 1.1rem;
   line-height: 1.3;
-  font-weight: 700 !important;
+  font-weight: 700;
 }
 
 .home-main-title.home-brand-title {
   margin: 4px 0 8px;
-  font-size: 1.65rem !important;
-  font-weight: 800 !important;
+  font-size: 1.65rem;
+  font-weight: 800;
   line-height: 1.15;
   letter-spacing: -0.01em;
 }
@@ -6331,5 +6225,214 @@ h3,
   .profile-menu-pill {
     max-width: 114px;
     font-size: 0.51rem;
+  }
+}
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 6px 8px 6px 12px;
+}
+
+.search-box input {
+  flex: 1 1 0%;
+  min-width: 0;
+  width: 0;
+  font-size: 0.88rem;
+  border: none;
+  outline: none;
+  background: transparent;
+}
+
+.search-box .voice-btn {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  margin: 0;
+}
+
+.bottom-nav {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(calc(100% - 1.5rem), 430px);
+  gap: 0.45rem;
+  padding: 0.45rem;
+}
+
+.bottom-nav .nav-item {
+  min-width: 0;
+  min-height: 48px;
+  font-size: 1.05rem;
+}
+
+.bottom-nav .nav-item span {
+  font-size: 0.72rem;
+}
+
+.bottom-nav .nav-item.post-btn {
+  color: #fff;
+  background: #ff6b00;
+  box-shadow: 0 6px 16px rgba(255, 107, 0, 0.28);
+}
+
+.bottom-nav .nav-item.post-btn span {
+  color: #fff;
+}
+
+.home-top-band .page-topbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.home-header-row {
+  position: relative;
+  display: flex;
+  min-height: 36px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.home-header-row .home-main-title {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(1.85rem, 6vw, 2.25rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.home-header-row .home-main-title span {
+  color: #ffffff;
+}
+
+.home-header-row .home-main-title strong {
+  color: #ff7a00;
+}
+
+.home-header-row .top-actions {
+  position: absolute;
+  right: 0;
+}
+
+.home-top-band #openLocationModalBtn {
+  justify-self: start;
+  width: fit-content;
+  max-width: 195px;
+  margin: 0;
+  padding: 3px 9px;
+  gap: 5px;
+  font-size: 0.72rem;
+  box-sizing: border-box;
+}
+
+.home-top-band #homeSubtext {
+  flex: 0 1 95px;
+  min-width: 0;
+  max-width: 95px;
+  overflow: hidden;
+  color: #ffffff;
+  opacity: 1;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.home-top-band .live-status-pill,
+.home-top-band .loc-edit-hint {
+  white-space: nowrap;
+}
+
+.post-form-section {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+  padding: 0.9rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 14px;
+  background: var(--surface-subtle);
+}
+
+.post-form-section h3 {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 0.86rem;
+  font-weight: 750;
+}
+
+.post-form-section .form-group {
+  margin: 0;
+}
+
+.terms-agreement-box {
+  margin: 0.45rem 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
+.support-ticket-replies {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 0.45rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 10px;
+}
+
+.admin-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.4rem 0 0.8rem;
+}
+
+.admin-filter-chip {
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-filter-chip.active,
+.admin-filter-chip[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+.admin-ticket-feedback {
+  min-height: 1.2em;
+  margin: 0;
+  color: #15803d;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+@media (max-width: 420px) {
+  .bottom-nav {
+    width: calc(100% - 1rem);
+    gap: 0.25rem;
+    padding: 0.35rem;
+  }
+
+  .bottom-nav .nav-item span {
+    font-size: 0.66rem;
+  }
+
+  .home-top-band #openLocationModalBtn {
+    width: fit-content;
+    max-width: 195px;
+    gap: 5px;
   }
 }

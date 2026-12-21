@@ -48,18 +48,36 @@
       </section>
       <section class="admin-panel hidden" id="listingsPanel" role="tabpanel">
         <h2>All Listings & Community Posts</h2>
+        <div class="admin-filter-chips" data-filter-group="listings" role="group" aria-label="Filter listings by status">
+          <button type="button" class="admin-filter-chip active" data-status-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="open" aria-pressed="false">Open</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="assigned" aria-pressed="false">Assigned</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="resolved" aria-pressed="false">Resolved</button>
+        </div>
         <label class="admin-search-label" for="listingSearchInput">Search by email, name, or keyword</label>
         <input id="listingSearchInput" class="admin-search-input" type="search" placeholder="Search listings and posts" autocomplete="off" />
         <div id="listingsContent" class="admin-record-list admin-responsive-content"></div>
       </section>
       <section class="admin-panel hidden" id="reportsPanel" role="tabpanel">
         <h2>Community Reports</h2>
+        <div class="admin-filter-chips" data-filter-group="reports" role="group" aria-label="Filter reports by status">
+          <button type="button" class="admin-filter-chip active" data-status-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="open" aria-pressed="false">Open</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="assigned" aria-pressed="false">Assigned</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="resolved" aria-pressed="false">Resolved</button>
+        </div>
         <label class="admin-search-label" for="reportSearchInput">Search by email, name, or keyword</label>
         <input id="reportSearchInput" class="admin-search-input" type="search" placeholder="Search reports" autocomplete="off" />
         <div id="reportsContent" class="admin-record-list admin-responsive-content"></div>
       </section>
       <section class="admin-panel hidden" id="helpLogsPanel" role="tabpanel">
         <h2>AI Help Q&A Logs</h2>
+        <div class="admin-filter-chips" data-filter-group="help" role="group" aria-label="Filter AI help logs by status">
+          <button type="button" class="admin-filter-chip active" data-status-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="open" aria-pressed="false">Open</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="assigned" aria-pressed="false">Assigned</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="resolved" aria-pressed="false">Resolved</button>
+        </div>
         <label class="admin-search-label" for="helpLogSearchInput">Search by email, name, or keyword</label>
         <input id="helpLogSearchInput" class="admin-search-input" type="search" placeholder="Search questions and answers" autocomplete="off" />
         <div id="helpLogsContent" class="admin-record-list admin-responsive-content"></div>
@@ -70,14 +88,12 @@
           <label for="ticketNumberSearch">Search by email, name, ticket #, or keyword
             <input id="ticketNumberSearch" type="search" placeholder="Search support tickets" autocomplete="off" />
           </label>
-          <label for="ticketStatusFilter">Filter
-            <select id="ticketStatusFilter">
-              <option value="all">All statuses</option>
-              <option value="open">Open</option>
-              <option value="assigned">Assigned</option>
-              <option value="resolved">Resolved</option>
-            </select>
-          </label>
+        </div>
+        <div class="admin-filter-chips" data-filter-group="support" role="group" aria-label="Filter support tickets by status">
+          <button type="button" class="admin-filter-chip active" data-status-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="open" aria-pressed="false">Open</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="assigned" aria-pressed="false">Assigned</button>
+          <button type="button" class="admin-filter-chip" data-status-filter="resolved" aria-pressed="false">Resolved</button>
         </div>
         <div id="supportRequestList" class="support-ticket-list"></div>
       </section>
@@ -93,10 +109,36 @@
     const listingSearchNode = document.getElementById('listingSearchInput');
     const reportSearchNode = document.getElementById('reportSearchInput');
     const helpLogSearchNode = document.getElementById('helpLogSearchInput');
-    const filterNode = document.getElementById('ticketStatusFilter');
     const ticketSearchNode = document.getElementById('ticketNumberSearch');
     let overview = null;
     let reports = [];
+    const statusFilters = { listings: 'all', reports: 'all', help: 'all', support: 'all' };
+
+    function bindStatusFilters() {
+      document.querySelectorAll('[data-filter-group]').forEach(group => {
+        group.querySelectorAll('[data-status-filter]').forEach(button => button.addEventListener('click', () => {
+          const groupName = group.dataset.filterGroup;
+          statusFilters[groupName] = button.dataset.statusFilter;
+          group.querySelectorAll('[data-status-filter]').forEach(chip => {
+            const active = chip === button;
+            chip.classList.toggle('active', active);
+            chip.setAttribute('aria-pressed', String(active));
+          });
+          if (groupName === 'listings') renderListings();
+          else if (groupName === 'reports') renderReports();
+          else if (groupName === 'help') renderHelpLogs(overview && overview.helpLogs || []);
+          else renderSupport();
+        }));
+      });
+    }
+
+    function statusMatches(record, filter, defaultStatus) {
+      if (filter === 'all') return true;
+      const status = String(record.status || defaultStatus).toLowerCase();
+      if (filter === 'open') return status === 'open' || status === 'active';
+      if (filter === 'resolved') return status === 'resolved' || status === 'fulfilled' || status === 'deleted';
+      return status === filter;
+    }
 
     function escapeHtml(value) {
       return String(value || '').replace(/[&<>"']/g, character => ({
@@ -293,7 +335,8 @@
       const visibleRows = rows.filter(item => [
         item.kind, item.title, item.category, item.description, item.detail, item.location,
         item.owner && item.owner.name, item.owner && item.owner.email, item.owner && item.owner.phone
-      ].some(value => String(value || '').toLowerCase().includes(query)));
+      ].some(value => String(value || '').toLowerCase().includes(query))
+        && statusMatches(item, statusFilters.listings, 'open'));
       document.getElementById('listingsContent').innerHTML = visibleRows.length
         ? visibleRows.map(item => `
             <article class="admin-record">
@@ -308,7 +351,8 @@
     function renderHelpLogs(logs) {
       const query = helpLogSearchNode.value.trim().toLowerCase();
       const visibleLogs = logs.filter(log => [log.userName, log.userEmail, log.question, log.answer]
-        .some(value => String(value || '').toLowerCase().includes(query)));
+        .some(value => String(value || '').toLowerCase().includes(query))
+        && statusMatches(log, statusFilters.help, 'resolved'));
       document.getElementById('helpLogsContent').innerHTML = visibleLogs.length
         ? visibleLogs.map(log => `
             <article class="admin-record">
@@ -326,7 +370,8 @@
       const visibleReports = reports.filter(report => [
         report.targetType, report.targetId, report.status, report.reason, report.details,
         report.reporterEmail, report.targetEmail
-      ].some(value => String(value || '').toLowerCase().includes(query)));
+      ].some(value => String(value || '').toLowerCase().includes(query))
+        && statusMatches(report, statusFilters.reports, 'open'));
       container.innerHTML = visibleReports.length
         ? visibleReports.map(report => `
           <article class="admin-record">
@@ -356,7 +401,7 @@
     }
 
     function renderSupport() {
-      const filter = filterNode.value;
+      const filter = statusFilters.support;
       const ticketSearch = ticketSearchNode.value.trim().toLowerCase();
       const tickets = (overview.supportRequests || []).filter(ticket => {
         const statusMatches = filter === 'all' || ticket.status === filter;
@@ -403,6 +448,7 @@
                   <textarea name="message" maxlength="5000" placeholder="Optional reply..."></textarea>
                 </label>
                 <button class="primary-btn" type="submit">Save updates</button>
+                <p class="admin-ticket-feedback" role="status" aria-live="polite"></p>
               </form>
             </article>`).join('')
         : '<p class="tool-copy">No support requests match this filter.</p>';
@@ -418,17 +464,26 @@
         };
         const message = String(formData.get('message') || '').trim();
         if (message) update.message = message;
+        const saveButton = form.querySelector('button[type="submit"]');
+        const feedback = form.querySelector('.admin-ticket-feedback');
+        saveButton.disabled = true;
         try {
           statusNode.textContent = 'Saving ticket updates...';
-          await apiRequest('/admin/support/requests/' + encodeURIComponent(ticketNode.dataset.ticketId), {
+          const result = await apiRequest('/admin/support/requests/' + encodeURIComponent(ticketNode.dataset.ticketId), {
             method: 'PATCH',
             body: JSON.stringify(update)
           });
-          await loadOverview();
-          document.getElementById('supportPanel').classList.remove('hidden');
-          statusNode.textContent = 'Ticket updated.';
+          const ticket = (overview.supportRequests || []).find(item => String(item.id) === String(result.request.id));
+          if (ticket) Object.assign(ticket, result.request);
+          form.querySelector('textarea[name="message"]').value = '';
+          ticketNode.querySelector('.support-ticket-heading strong').textContent =
+            (result.request.ticketNumber || ('KM-' + String(result.request.id).slice(-6))) + ' · ' + result.request.status;
+          feedback.textContent = '✔ Ticket updated to ' + result.request.status;
+          statusNode.textContent = feedback.textContent;
         } catch (error) {
           statusNode.textContent = error.message;
+        } finally {
+          saveButton.disabled = false;
         }
       }));
     }
@@ -474,8 +529,8 @@
     helpLogSearchNode.addEventListener('input', () => {
       if (overview) renderHelpLogs(overview.helpLogs || []);
     });
-    filterNode.addEventListener('change', renderSupport);
     ticketSearchNode.addEventListener('input', renderSupport);
+    bindStatusFilters();
     document.querySelectorAll('.admin-tab').forEach(tab => tab.addEventListener('click', () => {
       document.querySelectorAll('.admin-tab').forEach(item => {
         item.classList.toggle('active', item === tab);
