@@ -98,6 +98,13 @@
     <header class="page-topbar">
       <div class="home-header-row">
         <h1 class="home-main-title home-brand-title"><span>Karya</span><strong>Mitra</strong></h1>
+      </div>
+      <div class="home-header-controls">
+        <button class="location-badge-wrap" id="openLocationModalBtn" type="button" title="Click to Change Location" aria-label="Change your location">
+          <span class="loc-pin-icon" aria-hidden="true">📍</span>
+          <span id="homeSubtext" aria-live="polite" aria-label="Rotating area, city, and state">Set your location</span>
+          <span class="loc-edit-hint" aria-hidden="true">▾</span>
+        </button>
         <div class="top-actions">
           <button class="notification-btn" id="openNotificationsBtn" type="button" aria-label="Notifications" title="Notifications">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
@@ -109,11 +116,6 @@
           </a>
         </div>
       </div>
-      <button class="location-badge-wrap" id="openLocationModalBtn" type="button" title="Click to Change Location" aria-label="Change your location">
-        <span class="loc-pin-icon">📍</span>
-        <span id="homeSubtext" aria-live="polite" aria-label="Rotating area, city, and state">Set your location</span>
-        <span class="loc-edit-hint">Change ▾</span>
-      </button>
     </header>
 
     <!-- Live Search Box -->
@@ -125,14 +127,6 @@
       </button>
     </div>
     </div>
-    <div class="catalog-trigger-row">
-      <span>Browse local categories</span>
-      <button class="catalog-trigger-btn" id="openCatalogBtn" type="button">
-        <svg class="catalog-grid-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M6.5 6.5h.01M17.5 17.5h.01" /></svg>
-        Catalog
-      </button>
-    </div>
-
     <div class="catalog-filter-pill hidden" id="catalogFilterPill" aria-live="polite">
       <span>Filtered by <strong id="catalogFilterName"></strong></span>
       <button type="button" class="link-button" id="clearCatalogFilterBtn">Clear ×</button>
