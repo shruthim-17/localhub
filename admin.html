@@ -476,9 +476,17 @@
                 <p><b>Agent:</b> ${escapeHtml(ticket.assignedAgent || (latestAgentReply && latestAgentReply.senderName) || 'Unassigned')}</p>
                 <p><b>Solution:</b> ${escapeHtml((latestAgentReply && latestAgentReply.message) || ticket.issue || 'No reply recorded.')}</p>
                 <small>Resolved ${escapeHtml(formatDate(resolvedAt))}</small>
-                <button class="outline-btn sm-btn reopen-ticket-btn" type="button">Reopen ticket</button>
+                ${adminRole === 'owner' ? '<button class="outline-btn sm-btn reopen-ticket-btn" type="button">Reopen ticket</button>' : ''}
                 <p class="admin-ticket-feedback" role="status" aria-live="polite"></p>
               </section>
+              ${adminRole === 'agent' ? `
+                <form class="admin-ticket-form">
+                  <label>Reply to user
+                    <textarea name="message" maxlength="5000" required placeholder="Write a reply..."></textarea>
+                  </label>
+                  <button class="primary-btn" type="submit">Send reply</button>
+                  <p class="admin-ticket-feedback" role="status" aria-live="polite"></p>
+                </form>` : ''}
             </article>`;
           }
           return `
@@ -501,20 +509,21 @@
                   </div>`).join('')}
               </div>
               <form class="admin-ticket-form">
-                <label>Assigned agent
-                  <input name="assignedAgent" maxlength="100" value="${escapeHtml(ticket.assignedAgent || '')}" placeholder="Agent name" />
-                </label>
-                <label>Status
-                  <select name="status">
-                    <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
-                    <option value="assigned" ${ticket.status === 'assigned' ? 'selected' : ''}>Assigned</option>
-                    <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
-                  </select>
-                </label>
+                ${adminRole === 'owner' ? `
+                  <label>Assigned agent
+                    <input name="assignedAgent" maxlength="100" value="${escapeHtml(ticket.assignedAgent || '')}" placeholder="Agent name" />
+                  </label>
+                  <label>Status
+                    <select name="status">
+                      <option value="open" ${ticket.status === 'open' ? 'selected' : ''}>Open</option>
+                      <option value="assigned" ${ticket.status === 'assigned' ? 'selected' : ''}>Assigned</option>
+                      <option value="resolved" ${ticket.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+                    </select>
+                  </label>` : ''}
                 <label>Reply to user
-                  <textarea name="message" maxlength="5000" placeholder="Optional reply..."></textarea>
+                  <textarea name="message" maxlength="5000" ${adminRole === 'agent' ? 'required' : ''} placeholder="${adminRole === 'agent' ? 'Write a reply...' : 'Optional reply...'}"></textarea>
                 </label>
-                <button class="primary-btn" type="submit">Save updates</button>
+                <button class="primary-btn" type="submit">${adminRole === 'agent' ? 'Send reply' : 'Save updates'}</button>
                 <p class="admin-ticket-feedback" role="status" aria-live="polite"></p>
               </form>
             </article>`;
@@ -541,13 +550,17 @@
         event.preventDefault();
         const ticketNode = form.closest('.support-ticket');
         const formData = new FormData(form);
-        const update = {
+        const update = adminRole === 'owner' ? {
           assignedAgent: String(formData.get('assignedAgent') || '').trim(),
           status: formData.get('status'),
           senderName: String(formData.get('assignedAgent') || '').trim()
-        };
+        } : {};
         const message = String(formData.get('message') || '').trim();
         if (message) update.message = message;
+        if (adminRole === 'agent' && !message) {
+          form.querySelector('.admin-ticket-feedback').textContent = 'Enter a reply before sending.';
+          return;
+        }
         const saveButton = form.querySelector('button[type="submit"]');
         const feedback = form.querySelector('.admin-ticket-feedback');
         saveButton.disabled = true;
@@ -560,6 +573,11 @@
           const ticket = (overview.supportRequests || []).find(item => String(item.id) === String(result.request.id));
           if (ticket) Object.assign(ticket, result.request);
           form.querySelector('textarea[name="message"]').value = '';
+          if (adminRole === 'agent') {
+            await refreshDashboardData();
+            statusNode.textContent = 'Reply sent.';
+            return;
+          }
           ticketNode.querySelector('.support-ticket-heading strong').textContent =
             (result.request.ticketNumber || ('KM-' + String(result.request.id).slice(-6))) + ' · ' + result.request.status;
           if (result.request.status === 'resolved') {

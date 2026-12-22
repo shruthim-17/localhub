@@ -214,6 +214,7 @@ const userSchema = new mongoose.Schema({
   ratingCount: { type: Number, default: 0 },
   language: { type: String, default: 'en-US' },
   voiceEnabled: { type: Boolean, default: false },
+  tourCompleted: { type: Boolean, default: false },
   workerAvailable: { type: Boolean, default: false },
   lastLoginAt: Date,
   notificationsClearedAt: { type: Date, default: null },
@@ -549,6 +550,7 @@ app.post('/api/register', async (req, res) => {
     ratingCount: 0,
     language: 'en-US',
     voiceEnabled: false,
+    tourCompleted: false,
     lastLoginAt: new Date(),
     createdAt: new Date(),
     actions: ['My Requests', 'My Jobs', 'My Posts', 'Settings'],
@@ -760,6 +762,7 @@ function publicUser(user) {
     emailVerified: Boolean(user.verified), verified: Boolean(user.verified || user.phoneVerified), phoneVerified: Boolean(user.phoneVerified),
     trustScore: typeof user.trustScore === 'number' ? user.trustScore : null,
     ratingCount: user.ratingCount || 0, language: user.language || 'en-US', voiceEnabled: user.voiceEnabled === true,
+    tourCompleted: user.tourCompleted === true,
     workerAvailable: user.workerAvailable === true,
     termsAcceptedAt: user.termsAcceptedAt || null,
     active, lastLoginAt: user.lastLoginAt || null,
@@ -1003,6 +1006,10 @@ app.patch('/api/user/profile', async (req, res) => {
   if (req.body.voiceEnabled !== undefined) {
     if (typeof req.body.voiceEnabled !== 'boolean') return res.status(400).json({ success: false, error: 'Voice preference must be true or false.' });
     updates.voiceEnabled = req.body.voiceEnabled;
+  }
+  if (req.body.tourCompleted !== undefined) {
+    if (typeof req.body.tourCompleted !== 'boolean') return res.status(400).json({ success: false, error: 'Tour completion must be true or false.' });
+    updates.tourCompleted = req.body.tourCompleted;
   }
   if (req.body.workerAvailable !== undefined) {
     if (typeof req.body.workerAvailable !== 'boolean') return res.status(400).json({ success: false, error: 'Worker availability must be true or false.' });
@@ -1664,7 +1671,9 @@ function getAdminRole(req) {
 
 function agentCanAccessAdminRoute(req) {
   if (req.method === 'GET' && (req.path === '/session' || req.path === '/reports' || req.path === '/support/requests')) return true;
-  return req.method === 'PATCH' && /^\/support\/requests\/[^/]+$/.test(req.path);
+  if (req.method !== 'PATCH' || !/^\/support\/requests\/[^/]+$/.test(req.path)) return false;
+  const fields = Object.keys(req.body || {});
+  return fields.length > 0 && fields.every(field => field === 'message' || field === 'reply');
 }
 
 async function recordAdminAudit(action, targetType, targetId, targetEmail = '', actorRole = 'owner') {
@@ -1692,7 +1701,7 @@ function adminAuthorized(req, res) {
   }
   req.adminRole = role;
   if (role === 'agent' && !agentCanAccessAdminRoute(req)) {
-    res.status(403).json({ success: false, error: 'Support agents can only manage support tickets and read reports.' });
+    res.status(403).json({ success: false, error: 'Support agents can only reply to support tickets and read reports.' });
     return false;
   }
   return true;
@@ -2247,13 +2256,13 @@ app.post('/api/jobs/:id/fulfill', async (req, res) => {
 });
 
 async function deleteOwnedListing(req, res, { id, Model, records, type }) {
-  if (storageUnavailable(res, `${type} deletion`)) return;
-  if (!Number.isSafeInteger(id)) return res.status(400).json({ success: false, error: 'Invalid listing ID.' });
-  const ownerEmail = normalizeEmail(req.body.ownerEmail || req.query.ownerEmail);
   const adminRole = getAdminRole(req);
   if (adminRole === 'agent') {
     return res.status(403).json({ success: false, error: 'Support agents cannot delete listings or community posts.' });
   }
+  if (storageUnavailable(res, `${type} deletion`)) return;
+  if (!Number.isSafeInteger(id)) return res.status(400).json({ success: false, error: 'Invalid listing ID.' });
+  const ownerEmail = normalizeEmail(req.body.ownerEmail || req.query.ownerEmail);
   const isAdmin = adminRole === 'owner';
   let deletedOwnerEmail = '';
   if (mongoReady) {

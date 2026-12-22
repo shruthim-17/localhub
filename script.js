@@ -2085,17 +2085,26 @@ function setupCategoryCatalogControls() {
     });
   }
 
+  function updateActiveCatalogCardCounts() {
+    if (!cardsGrid) return;
+    const activeTab = modal && modal.querySelector('[data-catalog-tab][aria-selected="true"]');
+    const type = typeForTab(activeTab ? activeTab.dataset.catalogTab : 'services');
+    cardsGrid.querySelectorAll('.catalog-modal-select[data-catalog-type="' + type + '"]').forEach(button => {
+      const count = button.querySelector('.catalog-tile-count');
+      if (count) count.textContent = getCatalogCountLabel(type, button.dataset.category, categorySnapshots[type]);
+    });
+  }
+
   async function refreshCatalogCounts() {
     const [services, jobs, posts] = await Promise.all([
       fetchJson(withCity('/services')),
       fetchJson(withCity('/jobs')),
       fetchJson(withCity('/posts'))
     ]);
-    categorySnapshots.services = services;
-    categorySnapshots.jobs = jobs;
-    categorySnapshots.posts = posts;
-    const activeTab = modal && modal.querySelector('[data-catalog-tab][aria-selected="true"]');
-    renderCatalogCards(typeForTab(activeTab ? activeTab.dataset.catalogTab : 'services'));
+    if (services && services.success) categorySnapshots.services = services;
+    if (jobs && jobs.success) categorySnapshots.jobs = jobs;
+    if (posts && posts.success) categorySnapshots.posts = posts;
+    updateActiveCatalogCardCounts();
   }
 
   function openCatalog() {
@@ -2108,7 +2117,7 @@ function setupCategoryCatalogControls() {
       tab.setAttribute('aria-selected', String(selected));
       tab.classList.toggle('active', selected);
     });
-    if (cardsGrid) cardsGrid.innerHTML = '<p class="tool-copy catalog-loading">Loading live category counts...</p>';
+    renderCatalogCards(defaultTab);
     refreshCatalogCounts();
   }
 
@@ -2220,6 +2229,133 @@ async function fetchJson(endpoint, options = {}) {
   }
 }
 
+function setupFirstTimeUserTutorial() {
+  const replayButton = document.querySelector('[data-replay-onboarding]');
+  if (replayButton) {
+    replayButton.addEventListener('click', () => {
+      window.location.href = 'home.html?tutorial=1';
+    });
+  }
+
+  const overlay = document.getElementById('onboardingTourOverlay');
+  if (!overlay) return;
+
+  const user = getCurrentUser();
+  if (!user.email) return;
+  const storageKey = 'karyamitraTourDone_' + user.email;
+  const query = new URLSearchParams(window.location.search);
+  const forceReplay = query.get('tutorial') === '1';
+  if (forceReplay) {
+    query.delete('tutorial');
+    const remainingQuery = query.toString();
+    window.history.replaceState({}, '', window.location.pathname + (remainingQuery ? '?' + remainingQuery : '') + window.location.hash);
+  }
+  if (!forceReplay && (user.tourCompleted === true || localStorage.getItem(storageKey))) return;
+
+  const steps = [
+    {
+      selector: '#homePurposeGrid',
+      title: 'Home Cards & Search',
+      description: 'Find nearby services, daily jobs, or neighbourhood updates — tap any card or search.'
+    },
+    {
+      selector: '#bottomOpenCatalogBtn',
+      title: 'Catalog',
+      description: 'Tap Catalog in the bottom bar anytime to explore all Service, Work, and Community categories.'
+    },
+    {
+      selector: '#openPostSheetBtn',
+      title: '+ Post',
+      description: 'Tap the orange + Post button to hire workers, offer a service, or post a community notice with separate Date & Time.'
+    },
+    {
+      selector: '#openLocationModalBtn',
+      title: 'Location',
+      description: 'Tap your city pill to use GPS or choose your locality so local posts appear first.'
+    },
+    {
+      selector: '.home-header-controls .top-actions',
+      title: 'Bell & Profile',
+      description: 'Check replies and support updates under the Bell, and manage history, phone, language, or Help in Profile.'
+    }
+  ];
+  const stepLabel = document.getElementById('onboardingTourStep');
+  const title = document.getElementById('onboardingTourTitle');
+  const description = document.getElementById('onboardingTourDescription');
+  const continueButton = document.getElementById('onboardingTourContinue');
+  const skipButton = document.getElementById('onboardingTourSkip');
+  let currentStep = 0;
+  let activeTarget = null;
+
+  function closeTour() {
+    if (activeTarget) activeTarget.classList.remove('onboarding-tour-spotlit');
+    activeTarget = null;
+    overlay.hidden = true;
+    overlay.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('onboarding-tour-active');
+  }
+
+  function completeTour() {
+    localStorage.setItem(storageKey, '1');
+    closeTour();
+    saveProfileUpdates({ tourCompleted: true }).then(result => {
+      if (!result || !result.success) console.warn('Tutorial completion could not be synced:', result && result.error);
+    });
+  }
+
+  function showStep() {
+    const step = steps[currentStep];
+    if (activeTarget) activeTarget.classList.remove('onboarding-tour-spotlit');
+    activeTarget = document.querySelector(step.selector);
+    if (!activeTarget) {
+      console.error('Tutorial target is missing:', step.selector);
+      completeTour();
+      return;
+    }
+    activeTarget.classList.add('onboarding-tour-spotlit');
+    const rect = activeTarget.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    overlay.style.setProperty('--tour-x', centerX + 'px');
+    overlay.style.setProperty('--tour-y', centerY + 'px');
+    overlay.style.setProperty('--tour-radius-x', Math.max(100, rect.width / 2 + 28) + 'px');
+    overlay.style.setProperty('--tour-radius-y', Math.max(72, rect.height / 2 + 24) + 'px');
+    overlay.classList.toggle('tour-card-at-top', centerY > window.innerHeight * 0.58);
+    stepLabel.textContent = 'Step ' + (currentStep + 1) + ' of ' + steps.length;
+    title.textContent = step.title;
+    description.textContent = step.description;
+    continueButton.textContent = currentStep === steps.length - 1 ? 'Start Using App' : 'Continue';
+  }
+
+  function startTour() {
+    overlay.hidden = false;
+    overlay.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('onboarding-tour-active');
+    currentStep = 0;
+    showStep();
+    continueButton.focus();
+  }
+
+  continueButton.addEventListener('click', () => {
+    if (currentStep === steps.length - 1) {
+      completeTour();
+      return;
+    }
+    currentStep += 1;
+    showStep();
+  });
+  skipButton.addEventListener('click', completeTour);
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !overlay.hidden) completeTour();
+  });
+
+  if (document.documentElement.classList.contains('app-launch-splash-pending')) {
+    document.addEventListener('karyamitra:splash-finished', startTour, { once: true });
+  } else {
+    window.requestAnimationFrame(startTour);
+  }
+}
+
 // ========================================================
 // INITIALIZATION
 // ========================================================
@@ -2259,6 +2395,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (document.getElementById('workJobsGrid')) initWorkPage();
   if (document.getElementById('communityFeedList')) initCommunityPage();
   if (document.getElementById('profileName')) initProfilePage();
+  setupFirstTimeUserTutorial();
   loadStaticPageCatalogs();
   if (document.getElementById('helpChatPage')) initHelpPage();
   if (document.getElementById('statsTotalUsers')) loadPlatformStats();
@@ -2804,9 +2941,13 @@ function setupLocationManager() {
       subtext.textContent = displayedLocation;
       subtext.classList.toggle('location-name-long', displayedLocation.length > 14);
       subtext.title = parts.join(' · ') || 'Set your location';
-      subtext.classList.remove('location-roll-active');
-      void subtext.offsetWidth;
-      subtext.classList.add('location-roll-active');
+      if (subtext.locationRollAnimation) subtext.locationRollAnimation.cancel();
+      if (typeof subtext.animate === 'function') {
+        subtext.locationRollAnimation = subtext.animate([
+          { opacity: 0.85, transform: 'translateY(3px)' },
+          { opacity: 1, transform: 'translateY(0)' }
+        ], { duration: 250, easing: 'ease-out' });
+      }
     };
     showPart();
     if (subtext.locationTimer) clearInterval(subtext.locationTimer);
@@ -4025,7 +4166,9 @@ function openFeedbackDialog(record, type, title) {
     <div class="feedback-dialog">
       <p>How was your experience with ${title || 'this listing'}?</p>
       <div class="feedback-stars" role="radiogroup" aria-label="Rating from one to five stars">
-        ${[1, 2, 3, 4, 5].map(value => `<button type="button" class="feedback-star" data-rating="${value}" aria-label="${value} stars">★</button>`).join('')}
+        ${[1, 2, 3, 4, 5].map(value => `<button type="button" class="feedback-star" role="radio" data-rating="${value}" aria-label="${value} stars" aria-checked="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 2.92 5.92 6.53.95-4.73 4.61 1.12 6.51L12 17.42l-5.84 3.07 1.12-6.51-4.73-4.61 6.53-.95Z"/></svg>
+        </button>`).join('')}
       </div>
       <p class="feedback-rating-counter" id="feedbackRatingCounter" aria-live="polite">0 / 5</p>
       <textarea id="feedbackCommentInput" maxlength="2000" placeholder="Type your message..."></textarea>

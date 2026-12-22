@@ -66,6 +66,8 @@
             splash.remove();
             document.body.style.visibility = '';
             document.documentElement.classList.remove('app-launch-splash-pending');
+            window.__karyamitraSplashPending = false;
+            document.dispatchEvent(new CustomEvent('karyamitra:splash-finished'));
           }, 320);
         }, 1400);
       };
@@ -561,6 +563,18 @@
     </div>
   </div>
 
+
+  <section id="onboardingTourOverlay" class="onboarding-tour-overlay" aria-hidden="true" hidden>
+    <div class="onboarding-tour-card" role="dialog" aria-modal="true" aria-labelledby="onboardingTourTitle" aria-describedby="onboardingTourDescription">
+      <p class="onboarding-tour-step" id="onboardingTourStep">Step 1 of 5</p>
+      <h2 id="onboardingTourTitle"></h2>
+      <p id="onboardingTourDescription"></p>
+      <div class="onboarding-tour-actions">
+        <button type="button" class="onboarding-tour-skip" id="onboardingTourSkip">Skip</button>
+        <button type="button" class="primary-btn" id="onboardingTourContinue">Continue</button>
+      </div>
+    </div>
+  </section>
 
   <script src="script.js"></script>
 </body>

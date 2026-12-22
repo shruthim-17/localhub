@@ -97,6 +97,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(registeredUser.ratingCount, 0);
   assert.equal(registeredUser.language, 'en-US');
   assert.equal(registeredUser.voiceEnabled, false);
+  assert.equal(registeredUser.tourCompleted, false);
   assert.equal(registeredUser.verified, false);
   assert.equal(registeredUser.emailVerified, false);
   assert.equal(registeredUser.phoneVerified, false);
@@ -413,6 +414,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     state: 'Telangana',
     language: 'hi-IN',
     voiceEnabled: false,
+    tourCompleted: true,
     workerAvailable: true,
     experience: 'Five years local trade experience',
     skills: 'Plumbing, fixture repair',
@@ -427,10 +429,16 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal(updatedProfile.state, 'Telangana');
   assert.equal(updatedProfile.language, 'hi-IN');
   assert.equal(updatedProfile.voiceEnabled, false);
+  assert.equal(updatedProfile.tourCompleted, true);
   assert.equal(updatedProfile.workerAvailable, true);
   assert.equal(updatedProfile.experience, 'Five years local trade experience');
   assert.equal(updatedProfile.skills, 'Plumbing, fixture repair');
   assert.equal(updatedProfile.bio, 'Local independent professional.');
+  const invalidTourCompleted = await request('PATCH', '/.netlify/functions/api/user/profile', {
+    email: account.email,
+    tourCompleted: 'true'
+  }, '/api/user/profile');
+  assert.equal(invalidTourCompleted.statusCode, 400);
   const availabilityOff = await request('PATCH', '/.netlify/functions/api/user/profile', {
     email: account.email,
     workerAvailable: false
@@ -1070,15 +1078,33 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   assert.equal((await request('GET', '/api/admin/reports', null, '/api/admin/reports', { 'x-admin-key': agentKey })).statusCode, 200);
   const agentTicketList = await request('GET', '/api/admin/support/requests', null, '/api/admin/support/requests', { 'x-admin-key': agentKey });
   assert.equal(agentTicketList.statusCode, 200, agentTicketList.body);
-  const agentTicketUpdate = await request('PATCH', '/api/admin/support/requests/' + supportRequestId, {
-    status: 'resolved',
-    assignedAgent: 'Agent Test'
+  const agentTicketReply = await request('PATCH', '/api/admin/support/requests/' + supportRequestId, {
+    message: 'Agent reply is allowed.'
   }, '/api/admin/support/requests/' + supportRequestId, { 'x-admin-key': agentKey });
-  assert.equal(agentTicketUpdate.statusCode, 200, agentTicketUpdate.body);
+  assert.equal(agentTicketReply.statusCode, 200, agentTicketReply.body);
+  const repliedTicket = JSON.parse(agentTicketReply.body).request;
+  assert.equal(repliedTicket.status, 'resolved');
+  assert.equal(repliedTicket.replies.at(-1).message, 'Agent reply is allowed.');
+  assert.equal((await request('PATCH', '/api/admin/support/requests/' + supportRequestId, {
+    status: 'open'
+  }, '/api/admin/support/requests/' + supportRequestId, { 'x-admin-key': agentKey })).statusCode, 403);
+  assert.equal((await request('PATCH', '/api/admin/support/requests/' + supportRequestId, {
+    assignedAgent: 'Agent Test'
+  }, '/api/admin/support/requests/' + supportRequestId, { 'x-admin-key': agentKey })).statusCode, 403);
+  assert.equal((await request('PATCH', '/api/admin/reports/1', {
+    status: 'resolved'
+  }, '/api/admin/reports/1', { 'x-admin-key': agentKey })).statusCode, 403);
+  assert.equal((await request('DELETE', '/api/jobs/not-a-number', null, '/api/jobs/not-a-number', {
+    'x-admin-key': agentKey
+  })).statusCode, 403);
   const agentSuspend = await request('PATCH', '/api/admin/users/' + encodeURIComponent(account.email) + '/suspend', {
     suspended: true
   }, '/api/admin/users/' + encodeURIComponent(account.email) + '/suspend', { 'x-admin-key': agentKey });
   assert.equal(agentSuspend.statusCode, 403);
+  const agentVerifyProofs = await request('PATCH', '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-proofs', {
+    action: 'approve'
+  }, '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-proofs', { 'x-admin-key': agentKey });
+  assert.equal(agentVerifyProofs.statusCode, 403);
   const agentVerify = await request('PATCH', '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-phone', {
     phoneVerified: true
   }, '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-phone', { 'x-admin-key': agentKey });
