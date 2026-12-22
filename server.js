@@ -158,6 +158,7 @@ const messageRecords = [];
 const helpLogRecords = [];
 const emailOtpRecords = [];
 const reportRecords = [];
+const adminAuditRecords = [];
 
 const configuredMongoUri = process.env.MONGODB_URI;
 const mongoUri = configuredMongoUri || 'mongodb://127.0.0.1:27017/karyamitra';
@@ -394,6 +395,15 @@ const reportSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 }, { versionKey: false });
 
+const adminAuditLogSchema = new mongoose.Schema({
+  action: { type: String, required: true },
+  targetType: { type: String, required: true },
+  targetId: { type: String, required: true },
+  targetEmail: { type: String, default: '' },
+  actorRole: { type: String, enum: ['owner', 'member'], required: true },
+  createdAt: { type: Date, default: Date.now }
+}, { versionKey: false });
+
 const User = mongoose.models.KaryaMitraUser || mongoose.model('KaryaMitraUser', userSchema);
 const Job = mongoose.models.KaryaMitraJob || mongoose.model('KaryaMitraJob', jobSchema);
 const Service = mongoose.models.KaryaMitraService || mongoose.model('KaryaMitraService', serviceSchema);
@@ -406,6 +416,7 @@ const Message = mongoose.models.KaryaMitraMessage || mongoose.model('KaryaMitraM
 const HelpLog = mongoose.models.KaryaMitraHelpLog || mongoose.model('KaryaMitraHelpLog', helpLogSchema);
 const EmailOtp = mongoose.models.KaryaMitraEmailOtp || mongoose.model('KaryaMitraEmailOtp', emailOtpSchema);
 const Report = mongoose.models.KaryaMitraReport || mongoose.model('KaryaMitraReport', reportSchema);
+const AdminAuditLog = mongoose.models.KaryaMitraAdminAuditLog || mongoose.model('KaryaMitraAdminAuditLog', adminAuditLogSchema);
 
 async function connectDatabase() {
   if (!useMongo) {
@@ -1216,6 +1227,7 @@ app.post('/api/user/phone/verify-otp', async (req, res) => {
 app.get('/api/stats', async (req, res) => {
   if (storageUnavailable(res, 'Live statistics')) return;
   let totalUsers;
+  let activeMembers;
   let activeJobs;
   let activeServices;
   let totalPosts;
@@ -1224,8 +1236,10 @@ app.get('/api/stats', async (req, res) => {
   let liveServices;
   let livePosts;
   if (mongoReady) {
-    [totalUsers, activeJobs, activeServices, totalPosts, ratings, liveJobs, liveServices, livePosts] = await Promise.all([
+    const activeSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    [totalUsers, activeMembers, activeJobs, activeServices, totalPosts, ratings, liveJobs, liveServices, livePosts] = await Promise.all([
       User.countDocuments(),
+      User.countDocuments({ lastLoginAt: { $gte: activeSince }, suspended: { $ne: true } }),
       Job.countDocuments({ status: 'active' }),
       Service.countDocuments({ status: { $ne: 'deleted' } }),
       Post.countDocuments(),
@@ -1236,6 +1250,9 @@ app.get('/api/stats', async (req, res) => {
     ]);
   } else {
     totalUsers = users.length;
+    activeMembers = users.filter(user => user.lastLoginAt
+      && Date.now() - new Date(user.lastLoginAt).getTime() <= 24 * 60 * 60 * 1000
+      && !user.suspended).length;
     activeJobs = jobs.filter(job => job.status === 'active').length;
     activeServices = services.filter(service => service.status !== 'deleted').length;
     totalPosts = posts.length;
@@ -1251,6 +1268,7 @@ app.get('/api/stats', async (req, res) => {
   res.json({
     success: true,
     totalUsers,
+    activeMembers,
     activeJobs,
     activeServices,
     totalPosts,
@@ -1629,22 +1647,52 @@ app.post('/api/support/requests/:id/reply', async (req, res) => {
   res.status(201).json({ success: true, reply });
 });
 
-function requestHasAdminKey(req) {
-  const expectedKey = process.env.ADMIN_ACCESS_KEY || (!isProductionDeployment ? 'karyamitra-admin-dev' : '');
-  const suppliedKey = String(req.get('x-admin-key') || '');
+function matchesAdminKey(suppliedKey, configuredKey, developmentFallback) {
+  const expectedKey = configuredKey || (!isProductionDeployment ? developmentFallback : '');
   const expectedBuffer = Buffer.from(expectedKey);
   const suppliedBuffer = Buffer.from(suppliedKey);
   return Boolean(expectedBuffer.length && expectedBuffer.length === suppliedBuffer.length
     && crypto.timingSafeEqual(expectedBuffer, suppliedBuffer));
 }
 
+function getAdminRole(req) {
+  const suppliedKey = String(req.get('x-admin-key') || '');
+  if (matchesAdminKey(suppliedKey, process.env.ADMIN_ACCESS_KEY, 'karyamitra-admin-dev')) return 'owner';
+  if (matchesAdminKey(suppliedKey, process.env.AGENT_ACCESS_KEY, 'karyamitra-agent-dev')) return 'agent';
+  return null;
+}
+
+function agentCanAccessAdminRoute(req) {
+  if (req.method === 'GET' && (req.path === '/session' || req.path === '/reports' || req.path === '/support/requests')) return true;
+  return req.method === 'PATCH' && /^\/support\/requests\/[^/]+$/.test(req.path);
+}
+
+async function recordAdminAudit(action, targetType, targetId, targetEmail = '', actorRole = 'owner') {
+  const audit = {
+    action,
+    targetType,
+    targetId: String(targetId),
+    targetEmail: normalizeEmail(targetEmail),
+    actorRole,
+    createdAt: new Date()
+  };
+  if (mongoReady) await AdminAuditLog.create(audit);
+  else adminAuditRecords.push(audit);
+}
+
 function adminAuthorized(req, res) {
-  if (isProductionDeployment && !process.env.ADMIN_ACCESS_KEY) {
+  if (isProductionDeployment && !process.env.ADMIN_ACCESS_KEY && !process.env.AGENT_ACCESS_KEY) {
     res.status(503).json({ success: false, error: 'Admin support access is not configured.' });
     return false;
   }
-  if (!requestHasAdminKey(req)) {
+  const role = getAdminRole(req);
+  if (!role) {
     res.status(401).json({ success: false, error: 'A valid admin key is required.' });
+    return false;
+  }
+  req.adminRole = role;
+  if (role === 'agent' && !agentCanAccessAdminRoute(req)) {
+    res.status(403).json({ success: false, error: 'Support agents can only manage support tickets and read reports.' });
     return false;
   }
   return true;
@@ -1654,6 +1702,10 @@ app.use('/api/admin', (req, res, next) => {
   if (req.method === 'GET') res.setHeader('Cache-Control', 'no-store');
   if (!adminAuthorized(req, res)) return;
   next();
+});
+
+app.get('/api/admin/session', (req, res) => {
+  res.json({ success: true, role: req.adminRole });
 });
 
 app.get('/api/admin/overview', async (req, res) => {
@@ -1784,6 +1836,8 @@ app.patch('/api/admin/users/:email/suspend', async (req, res) => {
       return account || null;
     })();
   if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+  if (req.body.suspended) await recordAdminAudit('user.suspended', 'user', email, email);
+  else await recordAdminAudit('user.unsuspended', 'user', email, email);
   res.json({ success: true, user: publicUser(user) });
 });
 
@@ -2196,10 +2250,16 @@ async function deleteOwnedListing(req, res, { id, Model, records, type }) {
   if (storageUnavailable(res, `${type} deletion`)) return;
   if (!Number.isSafeInteger(id)) return res.status(400).json({ success: false, error: 'Invalid listing ID.' });
   const ownerEmail = normalizeEmail(req.body.ownerEmail || req.query.ownerEmail);
-  const isAdmin = requestHasAdminKey(req);
+  const adminRole = getAdminRole(req);
+  if (adminRole === 'agent') {
+    return res.status(403).json({ success: false, error: 'Support agents cannot delete listings or community posts.' });
+  }
+  const isAdmin = adminRole === 'owner';
+  let deletedOwnerEmail = '';
   if (mongoReady) {
     const listing = await Model.findOne({ id }).select('ownerEmail').lean();
     if (!listing) return res.status(404).json({ success: false, error: `${type} not found.` });
+    deletedOwnerEmail = normalizeEmail(listing.ownerEmail);
     if (!isAdmin && (!isValidEmail(ownerEmail) || normalizeEmail(listing.ownerEmail) !== ownerEmail)) {
       return res.status(403).json({ success: false, error: 'Only the listing owner or an administrator can delete this listing.' });
     }
@@ -2208,11 +2268,13 @@ async function deleteOwnedListing(req, res, { id, Model, records, type }) {
   } else {
     const index = records.findIndex(item => item.id === id);
     if (index < 0) return res.status(404).json({ success: false, error: `${type} not found.` });
+    deletedOwnerEmail = normalizeEmail(records[index].ownerEmail);
     if (!isAdmin && (!isValidEmail(ownerEmail) || normalizeEmail(records[index].ownerEmail) !== ownerEmail)) {
       return res.status(403).json({ success: false, error: 'Only the listing owner or an administrator can delete this listing.' });
     }
     records.splice(index, 1);
   }
+  await recordAdminAudit('listing.deleted', type, id, deletedOwnerEmail, isAdmin ? 'owner' : 'member');
   return res.json({ success: true, message: `${type} deleted successfully.` });
 }
 

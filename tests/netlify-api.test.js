@@ -59,11 +59,12 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const initialStats = JSON.parse((await request('GET', '/.netlify/functions/api/stats', null, '/api/stats')).body);
   assert.deepEqual({
     totalUsers: initialStats.totalUsers,
+    activeMembers: initialStats.activeMembers,
     activeJobs: initialStats.activeJobs,
     activeServices: initialStats.activeServices,
     totalPosts: initialStats.totalPosts,
     avgRating: initialStats.avgRating
-  }, { totalUsers: 0, activeJobs: 0, activeServices: 0, totalPosts: 0, avgRating: null });
+  }, { totalUsers: 0, activeMembers: 0, activeJobs: 0, activeServices: 0, totalPosts: 0, avgRating: null });
   assert.deepEqual(initialStats.categories.jobs, []);
   assert.deepEqual(initialStats.categories.services, []);
   assert.deepEqual(initialStats.categories.posts, []);
@@ -1054,6 +1055,57 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
     assert.equal(result.cityCount, 1);
     assert.equal(result.stateCount, 1);
   }
+
+  const ownerKey = 'test-owner-access-key';
+  const agentKey = 'test-agent-access-key';
+  process.env.ADMIN_ACCESS_KEY = ownerKey;
+  process.env.AGENT_ACCESS_KEY = agentKey;
+  const ownerSession = await request('GET', '/api/admin/session', null, '/api/admin/session', { 'x-admin-key': ownerKey });
+  assert.equal(ownerSession.statusCode, 200, ownerSession.body);
+  assert.equal(JSON.parse(ownerSession.body).role, 'owner');
+  const agentSession = await request('GET', '/api/admin/session', null, '/api/admin/session', { 'x-admin-key': agentKey });
+  assert.equal(agentSession.statusCode, 200, agentSession.body);
+  assert.equal(JSON.parse(agentSession.body).role, 'agent');
+  assert.equal((await request('GET', '/api/admin/overview', null, '/api/admin/overview', { 'x-admin-key': agentKey })).statusCode, 403);
+  assert.equal((await request('GET', '/api/admin/reports', null, '/api/admin/reports', { 'x-admin-key': agentKey })).statusCode, 200);
+  const agentTicketList = await request('GET', '/api/admin/support/requests', null, '/api/admin/support/requests', { 'x-admin-key': agentKey });
+  assert.equal(agentTicketList.statusCode, 200, agentTicketList.body);
+  const agentTicketUpdate = await request('PATCH', '/api/admin/support/requests/' + supportRequestId, {
+    status: 'resolved',
+    assignedAgent: 'Agent Test'
+  }, '/api/admin/support/requests/' + supportRequestId, { 'x-admin-key': agentKey });
+  assert.equal(agentTicketUpdate.statusCode, 200, agentTicketUpdate.body);
+  const agentSuspend = await request('PATCH', '/api/admin/users/' + encodeURIComponent(account.email) + '/suspend', {
+    suspended: true
+  }, '/api/admin/users/' + encodeURIComponent(account.email) + '/suspend', { 'x-admin-key': agentKey });
+  assert.equal(agentSuspend.statusCode, 403);
+  const agentVerify = await request('PATCH', '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-phone', {
+    phoneVerified: true
+  }, '/api/admin/users/' + encodeURIComponent(account.email) + '/verify-phone', { 'x-admin-key': agentKey });
+  assert.equal(agentVerify.statusCode, 403);
+
+  const adminDeleteListings = [
+    { type: 'job', endpoint: '/api/jobs' },
+    { type: 'service', endpoint: '/api/services' },
+    { type: 'community', endpoint: '/api/posts' }
+  ];
+  for (const listing of adminDeleteListings) {
+    const created = await request('POST', '/.netlify/functions/api/post', {
+      type: listing.type,
+      title: 'Admin deletion check ' + listing.type + ' ' + Date.now(),
+      contactName: account.name,
+      email: account.email,
+      phone: '+1 (555) 010-0200',
+      location: 'Hyderabad, Telangana'
+    }, '/api/post');
+    assert.equal(created.statusCode, 200, created.body);
+    const record = JSON.parse(created.body)[listing.type === 'community' ? 'post' : listing.type];
+    const deletePath = listing.endpoint + '/' + record.id;
+    const agentDelete = await request('DELETE', deletePath, { ownerEmail: account.email }, deletePath, { 'x-admin-key': agentKey });
+    assert.equal(agentDelete.statusCode, 403, agentDelete.body);
+    const ownerDelete = await request('DELETE', deletePath, null, deletePath, { 'x-admin-key': ownerKey });
+    assert.equal(ownerDelete.statusCode, 200, ownerDelete.body);
+  }
 });
 
 test('production refuses account and verification requests without persistent configuration', () => {
@@ -1094,7 +1146,8 @@ test('production refuses account and verification requests without persistent co
     USE_IN_MEMORY: 'true',
     MONGODB_URI: '',
     CAPTCHA_SECRET: '',
-    ADMIN_ACCESS_KEY: ''
+    ADMIN_ACCESS_KEY: '',
+    AGENT_ACCESS_KEY: ''
   };
   execFileSync(process.execPath, ['-e', childScript], { env, stdio: 'pipe' });
 });

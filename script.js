@@ -2268,10 +2268,10 @@ async function loadPlatformStats() {
   const data = await fetchJson('/stats');
   const summary = document.getElementById('profileLiveStatsSummary');
   if (!data || !data.success) {
-    if (summary) summary.textContent = 'Stats unavailable';
+    if (summary) summary.textContent = '— members';
     return;
   }
-  document.getElementById('statsTotalUsers').textContent = data.totalUsers;
+  document.getElementById('statsTotalUsers').textContent = Number(data.activeMembers) || 0;
   document.getElementById('statsActiveJobs').textContent = data.activeJobs;
   document.getElementById('statsActiveServices').textContent = data.activeServices;
   document.getElementById('statsTotalPosts').textContent = data.totalPosts;
@@ -2279,8 +2279,7 @@ async function loadPlatformStats() {
     ? '—'
     : Number(data.avgRating).toFixed(1) + '★';
   if (summary) {
-    const listingCount = Number(data.activeJobs || 0) + Number(data.activeServices || 0) + Number(data.totalPosts || 0);
-    summary.textContent = data.totalUsers + ' members · ' + listingCount + ' listings';
+    summary.textContent = (Number(data.activeMembers) || 0) + ' members';
   }
 }
 
@@ -4317,7 +4316,7 @@ function initProfilePage() {
     proofs: { title: 'Shop / Workplace Live Photos', content: document.getElementById('profileProofsCard') },
     help: { title: 'Recent Chats & Track Ticket', content: document.getElementById('helpSupportCard') },
     reviews: { title: 'Received Reviews', content: document.getElementById('profileRecentFeedbacks') },
-    stats: { title: 'KaryaMitra Live', content: document.getElementById('profilePlatformStatsSource') }
+    stats: { title: 'Live Activity', content: document.getElementById('profilePlatformStatsSource') }
   };
   function closeProfileFeatureModal() {
     if (!featureModal) return;
@@ -4588,18 +4587,31 @@ function initProfilePage() {
     if (emailVerificationPanel) emailVerificationPanel.classList.toggle('hidden', !emailOtpEnabled || emailIsVerified);
     if (statusEl) statusEl.textContent = profile.active ? 'Active member' : 'Account inactive';
     if (lastSeenEl) lastSeenEl.textContent = formatLastSeen(profile.lastLoginAt);
-    if (phoneVerificationEl) phoneVerificationEl.textContent = phoneIsVerified
-      ? '✔ Phone Verified'
-      : (profile.phone ? '✔ Phone saved (not OTP verified yet)' : 'No phone saved');
+    if (phoneVerificationEl) {
+      phoneVerificationEl.textContent = profile.phone
+        ? phoneIsVerified ? '✔ Phone Verified' : '✔ Phone saved (not OTP verified yet)'
+        : '';
+      phoneVerificationEl.hidden = !profile.phone;
+    }
     if (phoneEl) phoneEl.textContent = profile.phone || 'Add phone number';
     if (phoneSummaryEl) phoneSummaryEl.textContent = profile.phone || 'Add number';
     user.phone = profile.phone || '';
     user.phoneVerified = phoneIsVerified;
     user.voiceEnabled = profile.voiceEnabled === true;
     if (savePhoneBtn) savePhoneBtn.disabled = false;
-    if (trustScoreEl) trustScoreEl.textContent = typeof profile.trustScore === 'number'
-      ? '★ ' + profile.trustScore.toFixed(1) + ' / 5 · ' + (profile.ratingCount || 0) + ' reviews'
-      : '★ — / 5';
+    const trustGauge = document.getElementById('profileTrustGaugeValue');
+    const trustGaugeWrap = trustGauge && trustGauge.closest('.profile-trust-gauge');
+    const hasTrustScore = typeof profile.trustScore === 'number' && Number.isFinite(profile.trustScore);
+    if (trustScoreEl) trustScoreEl.textContent = hasTrustScore ? profile.trustScore.toFixed(1) + ' / 5' : '— / 5';
+    if (trustGauge) {
+      const score = hasTrustScore ? Math.min(5, Math.max(0, profile.trustScore)) : 0;
+      trustGauge.style.strokeDashoffset = String(100 - score * 20);
+    }
+    if (trustGaugeWrap) {
+      trustGaugeWrap.setAttribute('aria-label', hasTrustScore
+        ? 'Trust score ' + profile.trustScore.toFixed(1) + ' out of 5'
+        : 'Trust score not yet rated');
+    }
   }
 
   function renderRecentFeedbacks(feedbacks) {

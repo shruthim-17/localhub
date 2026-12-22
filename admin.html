@@ -15,7 +15,8 @@
     <header class="page-topbar">
       <div>
         <p class="eyebrow">PRIVATE DEVELOPER DASHBOARD</p>
-        <h1>KaryaMitra Admin</h1>
+        <h1 class="admin-page-title"><img class="page-emblem-badge" src="assets/karyamitra-emblem.png" alt="" />KaryaMitra Admin</h1>
+        <span class="admin-role-badge hidden" id="adminRoleBadge"></span>
       </div>
       <a class="outline-btn" href="profile.html">Back to app</a>
     </header>
@@ -32,6 +33,7 @@
     </section>
 
     <main id="adminDashboard" class="admin-dashboard hidden">
+      <p class="otp-verification-status" id="adminDashboardStatus" role="status" aria-live="polite"></p>
       <nav class="admin-tabs" role="tablist" aria-label="Private dashboard sections">
         <button class="admin-tab active" id="usersTab" type="button" role="tab" aria-selected="true" data-panel="usersPanel">Users & Logins</button>
         <button class="admin-tab" id="reportsTab" type="button" role="tab" aria-selected="false" data-panel="reportsPanel">Reports</button>
@@ -102,6 +104,7 @@
   <script>
     const keyInput = document.getElementById('adminKeyInput');
     const statusNode = document.getElementById('adminStatus');
+    const dashboardStatusNode = document.getElementById('adminDashboardStatus');
     const dashboard = document.getElementById('adminDashboard');
     const loginPanel = document.getElementById('adminLogin');
     const userSearchNode = document.getElementById('userSearchInput');
@@ -109,8 +112,10 @@
     const reportSearchNode = document.getElementById('reportSearchInput');
     const helpLogSearchNode = document.getElementById('helpLogSearchInput');
     const ticketSearchNode = document.getElementById('ticketNumberSearch');
+    const roleBadge = document.getElementById('adminRoleBadge');
     let overview = null;
     let reports = [];
+    let adminRole = '';
     const statusFilters = { listings: 'all', reports: 'all', help: 'all', support: 'active' };
 
     function bindStatusFilters() {
@@ -149,6 +154,25 @@
       if (!value) return 'Never';
       const date = new Date(value);
       return Number.isNaN(date.getTime()) ? 'Unknown' : date.toLocaleString();
+    }
+
+    function deleteTargetPath(type, id) {
+      const paths = { job: '/jobs/', service: '/services/', community: '/posts/' };
+      return paths[type] ? paths[type] + encodeURIComponent(id) : null;
+    }
+
+    async function deleteListing(type, id, title, button) {
+      const path = deleteTargetPath(type, id);
+      if (!path || !confirm('Delete "' + title + '" permanently?')) return;
+      button.disabled = true;
+      try {
+        await apiRequest(path, { method: 'DELETE' });
+        await refreshDashboardData();
+        dashboardStatusNode.textContent = 'Listing deleted.';
+      } catch (error) {
+        button.disabled = false;
+        dashboardStatusNode.textContent = error.message;
+      }
     }
 
     async function apiRequest(path, options) {
@@ -331,9 +355,9 @@
     function renderListings() {
       const query = listingSearchNode.value.trim().toLowerCase();
       const rows = [
-        ...(overview.jobs || []).map(item => ({ ...item, kind: 'Job' })),
-        ...(overview.services || []).map(item => ({ ...item, kind: 'Service' })),
-        ...(overview.posts || []).map(item => ({ ...item, kind: 'Community post' }))
+        ...(overview.jobs || []).map(item => ({ ...item, kind: 'Job', deleteType: 'job' })),
+        ...(overview.services || []).map(item => ({ ...item, kind: 'Service', deleteType: 'service' })),
+        ...(overview.posts || []).map(item => ({ ...item, kind: 'Community post', deleteType: 'community' }))
       ].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
       const visibleRows = rows.filter(item => [
         item.kind, item.title, item.category, item.description, item.detail, item.location,
@@ -347,8 +371,12 @@
               <p>${escapeHtml(item.description || item.detail || 'No description')}</p>
               <small>Owner: ${escapeHtml(item.owner.name || 'Unknown')} · ${escapeHtml(item.owner.email || 'No email')} · ${escapeHtml(item.owner.phone || 'No phone')}</small>
               <small>${escapeHtml(item.location || 'No location')} · ${escapeHtml(formatDate(item.createdAt))}</small>
+              ${adminRole === 'owner' ? `<button class="outline-btn sm-btn admin-listing-delete-btn" type="button" data-type="${item.deleteType}" data-id="${escapeHtml(item.id)}" data-title="${escapeHtml(item.title)}">🗑️ Delete</button>` : ''}
             </article>`).join('')
         : `<p class="tool-copy">${query ? 'No listings or posts match that search.' : 'No listings or community posts found.'}</p>`;
+      document.querySelectorAll('.admin-listing-delete-btn').forEach(button => button.addEventListener('click', () => {
+        deleteListing(button.dataset.type, button.dataset.id, button.dataset.title, button);
+      }));
     }
 
     function renderHelpLogs(logs) {
@@ -382,10 +410,14 @@
             <p><strong>${escapeHtml(report.reason)}</strong>${report.details ? ' · ' + escapeHtml(report.details) : ''}</p>
             <small>Reporter: ${escapeHtml(report.reporterEmail)} · Reported account: ${escapeHtml(report.targetEmail || 'Unknown')} · ${escapeHtml(formatDate(report.createdAt))}</small>
             <div class="admin-user-actions">
-              <button class="outline-btn sm-btn report-status-button" type="button" data-id="${Number(report.id)}" data-status="${report.status === 'resolved' ? 'open' : 'resolved'}">${report.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>
+              ${adminRole === 'owner' ? `<button class="outline-btn sm-btn report-status-button" type="button" data-id="${Number(report.id)}" data-status="${report.status === 'resolved' ? 'open' : 'resolved'}">${report.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>` : ''}
+              ${adminRole === 'owner' && deleteTargetPath(report.targetType === 'community' ? 'community' : report.targetType, report.targetId) ? `<button class="outline-btn sm-btn admin-report-delete-btn" type="button" data-type="${report.targetType === 'community' ? 'community' : report.targetType}" data-id="${escapeHtml(report.targetId)}" data-title="${escapeHtml(report.targetType + ' ' + report.targetId)}">🗑️ Delete</button>` : ''}
             </div>
           </article>`).join('')
         : `<p class="tool-copy">${query ? 'No reports match that search.' : 'No reports have been filed.'}</p>`;
+      container.querySelectorAll('.admin-report-delete-btn').forEach(button => button.addEventListener('click', () => {
+        deleteListing(button.dataset.type, button.dataset.id, button.dataset.title, button);
+      }));
       container.querySelectorAll('.report-status-button').forEach(button => button.addEventListener('click', async () => {
         button.disabled = true;
         try {
@@ -549,16 +581,20 @@
     }
 
     function renderOverview() {
-      renderUsers(overview.users || []);
-      renderListings();
-      renderHelpLogs(overview.helpLogs || []);
+      if (adminRole === 'owner') {
+        renderUsers(overview.users || []);
+        renderListings();
+        renderHelpLogs(overview.helpLogs || []);
+      }
       renderSupport();
       renderReports();
     }
 
     async function refreshDashboardData() {
-      const nextOverview = await apiRequest('/admin/overview');
       const reportResult = await apiRequest('/admin/reports');
+      const nextOverview = adminRole === 'owner'
+        ? await apiRequest('/admin/overview')
+        : { supportRequests: (await apiRequest('/admin/support/requests')).requests || [] };
       overview = nextOverview;
       reports = reportResult.reports || [];
       renderOverview();
@@ -571,6 +607,17 @@
       }
       try {
         statusNode.textContent = 'Loading private dashboard...';
+        const session = await apiRequest('/admin/session');
+        adminRole = session.role;
+        roleBadge.textContent = adminRole === 'owner' ? 'Owner' : 'Support Agent';
+        roleBadge.classList.remove('hidden');
+        document.querySelectorAll('.admin-tab').forEach(tab => {
+          const ownerOnly = ['usersTab', 'listingsTab', 'helpLogsTab'].includes(tab.id);
+          tab.classList.toggle('hidden', adminRole === 'agent' && ownerOnly);
+        });
+        if (adminRole === 'agent') {
+          document.getElementById('reportsTab').click();
+        }
         await refreshDashboardData();
         loginPanel.classList.add('hidden');
         dashboard.classList.remove('hidden');

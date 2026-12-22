@@ -6405,6 +6405,121 @@ h3,
   }
 }
 
+.page-emblem-badge {
+  display: block;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  padding: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 9px;
+  background: #fff;
+  object-fit: contain;
+  box-sizing: content-box;
+}
+
+.back-chevron-icon {
+  display: inline-flex;
+  width: 16px;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.admin-page-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.admin-role-badge {
+  display: inline-flex;
+  margin-top: 0.45rem;
+  padding: 0.2rem 0.62rem;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #174ea6;
+  font-size: 0.72rem;
+  font-weight: 750;
+}
+
+.admin-role-badge.hidden {
+  display: none;
+}
+
+.profile-trust-gauge {
+  position: relative;
+  display: flex;
+  width: 104px;
+  height: 58px;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.profile-trust-gauge svg {
+  position: absolute;
+  inset: 0;
+  width: 104px;
+  height: 62px;
+  overflow: visible;
+}
+
+.trust-gauge-track,
+.trust-gauge-value {
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.trust-gauge-track {
+  stroke: #e5edf8;
+}
+
+.trust-gauge-value {
+  stroke: #ff7a00;
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 650ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.profile-summary-tile .profile-trust-gauge strong {
+  position: relative;
+  z-index: 1;
+  overflow: visible;
+  font-size: 0.78rem;
+  line-height: 1.1;
+}
+
+.profile-live-label {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.profile-live-label i {
+  color: #16a34a;
+  font-size: 0.72rem;
+  font-style: normal;
+  animation: profile-live-pulse 1.8s ease-in-out infinite;
+}
+
+.profile-live-tile strong {
+  overflow: visible;
+  white-space: normal;
+}
+
+.profile-phone-line small[hidden] {
+  display: none;
+}
+
+@keyframes profile-live-pulse {
+  50% { opacity: 0.45; }
+}
+
 .search-box {
   display: flex;
   align-items: center;

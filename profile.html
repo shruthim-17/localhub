@@ -21,7 +21,7 @@
   <div class="page-shell">
     <header class="profile-topbar">
       <div class="profile-page-title">
-        <a href="home.html" class="profile-back-btn" aria-label="Back to Home" title="Back to Home">←</a>
+        <a href="home.html" class="profile-back-btn" aria-label="Back to Home" title="Back to Home"><span class="back-chevron-icon" aria-hidden="true">«</span></a>
         <h1>Profile</h1>
       </div>
       <div class="top-actions">
@@ -41,7 +41,7 @@
       <div class="profile-user-copy">
         <h2 id="profileName">Member</h2>
         <p id="profileEmail">Loading account…</p>
-        <p class="profile-phone-line"><span id="profilePhone">Add phone number</span><small id="profilePhoneVerification">Not verified</small></p>
+        <p class="profile-phone-line"><span id="profilePhone">Add phone number</span><small id="profilePhoneVerification" hidden>Not verified</small></p>
         <span class="profile-verified-badge is-unverified" id="profileVerificationBadge">Not Verified yet</span>
         <small class="profile-last-seen" id="profileLastSeen">Last seen unavailable</small>
         <span id="profileStatus" hidden>Loading status…</span>
@@ -51,13 +51,19 @@
     <section class="profile-summary-grid" aria-label="Profile summaries">
       <button class="profile-summary-tile" type="button" data-profile-modal-open="reviews">
         <span>Trust Score</span>
-        <strong id="profileTrustScore">★ — / 5</strong>
+        <span class="profile-trust-gauge" role="img" aria-label="Trust score not yet rated">
+          <svg viewBox="0 0 104 62" aria-hidden="true">
+            <path class="trust-gauge-track" d="M12 54 A40 40 0 0 1 92 54" pathLength="100" />
+            <path class="trust-gauge-value" id="profileTrustGaugeValue" d="M12 54 A40 40 0 0 1 92 54" pathLength="100" />
+          </svg>
+          <strong id="profileTrustScore">— / 5</strong>
+        </span>
         <small>Received reviews <span aria-hidden="true">›</span></small>
       </button>
       <button class="profile-summary-tile profile-live-tile" type="button" data-profile-modal-open="stats">
-        <span>KaryaMitra Live</span>
-        <strong id="profileLiveStatsSummary">Loading live stats…</strong>
-        <small>Tap for platform stats <span aria-hidden="true">›</span></small>
+        <span class="profile-live-label"><i aria-hidden="true">●</i> Live</span>
+        <strong id="profileLiveStatsSummary">— members</strong>
+        <small>View live activity <span aria-hidden="true">›</span></small>
       </button>
     </section>
 
@@ -68,10 +74,10 @@
         <p>Counts below are loaded directly from current platform records.</p>
       </div>
       <div class="trust-stats-grid">
-        <div><span class="stat-num" id="statsTotalUsers">—</span><span class="stat-lbl">Members</span></div>
+        <div><span class="stat-num" id="statsTotalUsers">—</span><span class="stat-lbl">Active members</span></div>
         <div><span class="stat-num" id="statsActiveJobs">—</span><span class="stat-lbl">Active jobs</span></div>
         <div><span class="stat-num" id="statsActiveServices">—</span><span class="stat-lbl">Active services</span></div>
-        <div><span class="stat-num" id="statsTotalPosts">—</span><span class="stat-lbl">Community posts</span></div>
+        <div><span class="stat-num" id="statsTotalPosts">—</span><span class="stat-lbl">Active community posts</span></div>
         <div><span class="stat-num" id="statsAverageRating">—</span><span class="stat-lbl">Average rating</span></div>
       </div>
     </section>
@@ -108,7 +114,7 @@
     </section>
 
     <section class="profile-menu-group" aria-labelledby="profilePreferencesTitle">
-      <h2 id="profilePreferencesTitle">Preferences & Trust</h2>
+      <h2 id="profilePreferencesTitle">ACCOUNT VERIFICATION</h2>
       <div class="profile-menu-card">
         <button class="profile-menu-row" type="button" data-profile-modal-open="phone">
           <svg class="profile-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M10 18.5h4" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -129,7 +135,7 @@
     </section>
 
     <section class="profile-menu-group" aria-labelledby="profileSupportTitle">
-      <h2 id="profileSupportTitle">Support & Legal</h2>
+      <h2 id="profileSupportTitle">ASSISTANCE</h2>
       <div class="profile-menu-card">
         <a class="profile-menu-row" href="help.html">
           <svg class="profile-menu-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="#eff6ff" stroke="#0b4ec4" stroke-width="1.8"/><path d="M9.6 9a2.5 2.5 0 1 1 4.2 1.8c-1.1 1-1.8 1.3-1.8 2.7m0 3h.01" fill="none" stroke="#ff6b00" stroke-width="1.8" stroke-linecap="round"/></svg>
