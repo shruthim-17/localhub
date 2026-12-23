@@ -13,10 +13,25 @@
       try {
         splashAlreadyShown = sessionStorage.getItem('karyamitraSplashShown') === '1';
       } catch (error) {
-        splashAlreadyShown = false;
+        console.warn('Could not read the launch splash state:', error);
       }
       var isIndexPage = window.location.pathname.split('/').pop().toLowerCase() === 'index.html'
         || window.location.pathname === '/';
+      if (isNativeContext && !splashAlreadyShown && isIndexPage) {
+        try {
+          var coldStartUser = JSON.parse(localStorage.getItem('karyamitraUser') || 'null');
+          if (coldStartUser && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(coldStartUser.email || ''))) {
+            if (!sessionStorage.getItem('karyamitraSplashStart')) {
+              sessionStorage.setItem('karyamitraSplashStart', String(Date.now()));
+            }
+            document.documentElement.classList.add('app-launch-splash-pending');
+            window.location.replace('home.html');
+            return;
+          }
+        } catch (error) {
+          console.warn('Stored account or splash data could not be read:', error);
+        }
+      }
       if (isNativeContext && splashAlreadyShown && isIndexPage) {
         try {
           var savedUser = JSON.parse(localStorage.getItem('karyamitraUser') || 'null');
@@ -33,41 +48,47 @@
 
       window.__karyamitraSplashPending = true;
       document.documentElement.classList.add('app-launch-splash-pending');
+      try {
+        if (!sessionStorage.getItem('karyamitraSplashStart')) {
+          sessionStorage.setItem('karyamitraSplashStart', String(Date.now()));
+        }
+      } catch (error) {
+        console.warn('Could not persist the launch splash start time:', error);
+      }
       window.startKaryaMitraColdSplash = function (page) {
         var splash = document.getElementById('appLaunchSplash');
         if (!splash) {
           console.error('The launch splash markup is missing.');
           return;
         }
-        document.body.style.visibility = 'hidden';
         splash.style.visibility = 'visible';
-
-        window.setTimeout(function () {
+        document.body.style.visibility = 'hidden';
+        var finishAfterDomReady = function () {
+          var startedAt = Date.now();
           try {
-            sessionStorage.setItem('karyamitraSplashShown', '1');
+            startedAt = Number(sessionStorage.getItem('karyamitraSplashStart')) || startedAt;
           } catch (error) {
-            console.warn('Could not persist the launch splash state:', error);
+            console.warn('Could not read the launch splash start time:', error);
           }
-
-          var storedUser = null;
-          try {
-            storedUser = JSON.parse(localStorage.getItem('karyamitraUser') || 'null');
-          } catch (error) {
-            storedUser = null;
-          }
-          var hasValidEmail = storedUser && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(storedUser.email || ''));
-          if (page === 'index' && hasValidEmail) {
-            window.location.replace('home.html');
-            return;
-          }
-
-          splash.classList.add('is-fading');
           window.setTimeout(function () {
-            splash.remove();
-            document.body.style.visibility = '';
-            document.documentElement.classList.remove('app-launch-splash-pending');
-          }, 320);
-        }, 1400);
+            try {
+              sessionStorage.setItem('karyamitraSplashShown', '1');
+            } catch (error) {
+              console.warn('Could not persist the launch splash state:', error);
+            }
+            splash.classList.add('is-fading');
+            window.setTimeout(function () {
+              splash.remove();
+              document.body.style.visibility = '';
+              document.documentElement.classList.remove('app-launch-splash-pending');
+            }, 320);
+          }, Math.max(0, 1100 - (Date.now() - startedAt)));
+        };
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', finishAfterDomReady, { once: true });
+        } else {
+          finishAfterDomReady();
+        }
       };
     })();
   </script>
@@ -83,7 +104,7 @@
   </div>
   <script>
     if (window.__karyamitraSplashPending && window.startKaryaMitraColdSplash) {
-      window.startKaryaMitraColdSplash('index');
+      window.startKaryaMitraColdSplash();
     }
   </script>
 

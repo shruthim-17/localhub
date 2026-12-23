@@ -13,6 +13,7 @@ if (entryPageName === '' || entryPageName === 'index.html' || entryPageName === 
   } catch (error) {
     redirectStoredUserToHome = false;
   }
+
   if (redirectStoredUserToHome && !(entryPageName === 'index.html' && window.__karyamitraSplashPending)) {
     window.location.replace('home.html');
   }
@@ -1565,6 +1566,27 @@ function formatRupeeAmount(value) {
   return '₹' + amount;
 }
 
+function formatWorkNeededDate(value) {
+  const dateValue = String(value || '').trim();
+  if (!dateValue) return 'Not specified';
+  const dateParts = dateValue.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const date = dateParts
+    ? new Date(Number(dateParts[1]), Number(dateParts[2]) - 1, Number(dateParts[3]))
+    : new Date(dateValue);
+  return Number.isNaN(date.getTime())
+    ? 'Not specified'
+    : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function formatWorkTime(value) {
+  const timeValue = String(value || '').trim();
+  if (!timeValue || timeValue === '00:00') return 'Flexible / Anytime';
+  const timeParts = timeValue.match(/^([01]\d|2[0-3]):([0-5]\d)$/);
+  if (!timeParts) return timeValue;
+  const date = new Date(2000, 0, 1, Number(timeParts[1]), Number(timeParts[2]));
+  return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+}
+
 function openListingDetailsModal(card, listing, type) {
   let modal = document.getElementById('listingDetailsModal');
   if (!modal) {
@@ -1582,7 +1604,7 @@ function openListingDetailsModal(card, listing, type) {
     : (listing.description || '');
   const amount = type === 'job' ? formatRupeeAmount(listing.salary)
     : type === 'service' ? formatRupeeAmount(listing.price) : '';
-  const listingTiming = [listing.date, listing.time].filter(Boolean).join(' · ') || listing.timing;
+  const workTime = formatWorkTime(listing.time || listing.timing);
   const actions = type === 'job'
     ? owned ? [['helper-found-btn', '✅ Found Helper'], ['delete-job-btn', 'Delete']]
       : [['apply-btn', 'Apply'], ['call-employer-btn', 'Call'], ['message-listing-btn', 'Message'], ['report-listing-btn', 'Report']]
@@ -1607,10 +1629,9 @@ function openListingDetailsModal(card, listing, type) {
       <div class="listing-details-meta">
         <span><strong>Posted by</strong> ${escapeHtml(posterName || 'Community member')}</span>
         <span><strong>Locality</strong> ${escapeHtml(listing.location || 'Not specified')}</span>
-        ${listing.date ? `<span><strong>Date</strong> ${escapeHtml(listing.date)}</span>` : ''}
-        ${listing.time ? `<span><strong>Time</strong> ${escapeHtml(listing.time)}</span>` : ''}
-        ${!listing.date && !listing.time && listingTiming ? `<span><strong>Date &amp; time</strong> ${escapeHtml(listingTiming)}</span>` : ''}
-        <span><strong>Posted</strong> ${escapeHtml(formatActivityTime(listing.createdAt))}</span>
+        <span><strong>Work Needed On</strong> ${escapeHtml(formatWorkNeededDate(listing.date))}</span>
+        <span><strong>Work Time</strong> ${escapeHtml(workTime)}</span>
+        <span><strong>Posted On:</strong> ${escapeHtml(formatActivityTime(listing.createdAt))}</span>
       </div>
       <div class="listing-details-trust">${getListingTrustBadges(listing) || '<span class="listing-trust-badge">No verification badges</span>'}</div>
       ${listing.ownerEmail ? '<button type="button" class="outline-btn sm-btn listing-details-photos">View Shop/Work Photos</button>' : ''}
@@ -1770,30 +1791,34 @@ async function deleteOwnedListingFromUi(type, id, ownerEmail) {
 }
 
 function getCategoryIconSvg(label) {
-  const value = String(label || '').toLowerCase();
-  const blue = '#0b4ec4';
-  const navy = '#062a68';
-  const orange = '#ff6b00';
-  const sky = '#0ea5e9';
-  const shell = '<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true">';
-  const stroke = `fill="none" stroke="${navy}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"`;
-  if (/plumb|water/.test(value)) return `${shell}<path fill="${sky}" d="M16 3C12 9 7 14 7 20a9 9 0 0 0 18 0c0-6-5-11-9-17Z"/><path ${stroke} d="M12 20a4 4 0 0 0 8 0"/></svg>`;
-  if (/clean/.test(value)) return `${shell}<path fill="${orange}" d="m16 2 3.2 9.8L29 15l-9.8 3.2L16 28l-3.2-9.8L3 15l9.8-3.2L16 2Z"/><path ${stroke} d="m25 21 1 3 3 1-3 1-1 3-1-3-3-1 3-1 1-3Z"/></svg>`;
-  if (/electric|appliance/.test(value)) return `${shell}<path fill="${orange}" d="M18 2 6 18h8l-1 12 13-18h-9l1-10Z"/><path ${stroke} d="M17 9 12 16h5l-1 7 6-9h-5l1-5Z"/></svg>`;
-  if (/carpent|repair/.test(value)) return `${shell}<path fill="${orange}" d="m20 4 8 8-4 4-8-8 4-4ZM5 22l13-13 5 5L10 27H5v-5Z"/><path ${stroke} d="m19 5 6 6M7 23l3 3"/></svg>`;
-  if (/lost|found/.test(value)) return `${shell}<circle cx="13" cy="13" r="8" fill="${sky}"/><path d="m19 19 8 8" stroke="${navy}" stroke-width="3.5" stroke-linecap="round"/><circle cx="13" cy="13" r="4" ${stroke}/></svg>`;
-  if (/notice|community/.test(value)) return `${shell}<path fill="${orange}" d="M4 13h6l14-7v20l-14-7H4v-6Z"/><path ${stroke} d="m11 20 3 8h5l-4-10m12-7 3-3m-3 13 3 3"/></svg>`;
-  if (/event/.test(value)) return `${shell}<rect x="4" y="7" width="24" height="22" rx="4" fill="${blue}"/><path d="M4 13h24M10 4v6m12-6v6" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M10 19h4m4 0h4m-12 5h4" stroke="${orange}" stroke-width="2.5" stroke-linecap="round"/></svg>`;
-  if (/emergency|safety|security/.test(value)) return `${shell}<path fill="${blue}" d="M16 3 27 7v8c0 7-4.5 11-11 14C9.5 26 5 22 5 15V7l11-4Z"/><path fill="${orange}" d="M14 9h4v5h5v4h-5v5h-4v-5H9v-4h5V9Z"/></svg>`;
-  if (/blood/.test(value)) return `${shell}<path fill="${orange}" d="M16 3C12 9 7 14 7 20a9 9 0 0 0 18 0c0-6-5-11-9-17Z"/><path d="M12 20c0-2 1-4 3-6-1 4 0 6 3 8-2 2-6 1-6-2Z" fill="${blue}"/></svg>`;
-  if (/pest|termite|insect/.test(value)) return `${shell}<ellipse cx="16" cy="17" rx="6" ry="8" fill="${orange}"/><circle cx="16" cy="7" r="4" fill="${blue}"/><path ${stroke} d="m10 13-5-3m17 3 5-3M9 19H4m19 0h5m-17 4-4 4m15-4 4 4M13 16h6"/></svg>`;
-  if (/restaurant|kitchen|cook|chef/.test(value)) return `${shell}<path d="M7 17a9 9 0 0 1 18 0v2H7v-2Z" fill="${orange}"/><path ${stroke} d="M4 20h24M16 8V4m-5 5-2-3m12 3 2-3M8 24h16"/></svg>`;
-  if (/technician|skilled/.test(value)) return `${shell}<path d="M19 4a8 8 0 0 0-9 10L4 20l5 5 6-6a8 8 0 0 0 10-9l-5 5-5-5 4-6Z" fill="${blue}"/><path ${stroke} d="m5 21 3 3m9-14 3 3"/></svg>`;
-  if (/delivery|driver|pack|box/.test(value)) return `${shell}<path fill="${blue}" d="M3 8h16v15H3zM19 13h6l4 5v5H19z"/><circle cx="9" cy="24" r="3" fill="${navy}"/><circle cx="24" cy="24" r="3" fill="${orange}"/><path d="M21 15h3l3 4h-6z" fill="#fff"/></svg>`;
-  if (/paint/.test(value)) return `${shell}<path fill="${blue}" d="M6 4h20v10H6z"/><path ${stroke} d="M16 14v5a4 4 0 0 1-4 4h-2v5"/><path d="M9 7h4m3 0h3m-6 4h5" stroke="${orange}" stroke-width="2" stroke-linecap="round"/></svg>`;
-  if (/garden/.test(value)) return `${shell}<path d="M27 5C13 5 6 11 6 20c0 4 3 7 7 7 9 0 14-8 14-22Z" fill="${sky}"/><path d="M5 28 21 11" stroke="${navy}" stroke-width="2.5" stroke-linecap="round"/><path d="M15 17c0 3 2 5 5 5" fill="none" stroke="${orange}" stroke-width="2"/></svg>`;
-  if (/helper|job|work|part-time/.test(value)) return `${shell}<rect x="3" y="9" width="26" height="19" rx="4" fill="${blue}"/><path d="M11 9V6a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v3m-18 7h26m-16-2v5h6v-5" fill="none" stroke="${orange}" stroke-width="2" stroke-linejoin="round"/></svg>`;
-  return `${shell}<circle cx="16" cy="16" r="13" fill="${blue}"/><path d="M9 17c0-3 2-5 5-5s5 2 5 5M21 13c2 0 3 2 3 4M8 23c1-3 3-4 6-4s5 1 6 4m1-5c2 0 3 1 4 3" fill="none" stroke="${orange}" stroke-width="2" stroke-linecap="round"/></svg>`;
+  const icons = {
+    Plumbing: '<path d="M7 5v8a5 5 0 0 0 5 5h2v6m-7-18h4M9 5V3m12 14v5m-3-5h6" fill="none" stroke="#0b4ec4" stroke-width="3" stroke-linecap="round"/><path d="M22 23c-2-2-2-4 0-6 2 2 2 4 0 6Z" fill="#ff6b00"/>',
+    Cleaning: '<path d="m9 4 8 4-8 17-4-2L9 4Z" fill="#0b4ec4"/><path d="m15 9 7-5m-4 9 8-2m-7 7 7 2" stroke="#ff6b00" stroke-width="2.4" stroke-linecap="round"/><path d="M4 27h10" stroke="#062a68" stroke-width="2" stroke-linecap="round"/>',
+    Electrical: '<path d="M18 2 7 17h7l-1 13 12-18h-8l1-10Z" fill="#ff6b00" stroke="#062a68" stroke-width="1.5" stroke-linejoin="round"/>',
+    Carpentry: '<path d="m7 24 12-12 5 5-12 12H7v-5Zm11-14 6-6 5 5-6 6" fill="#0b4ec4" stroke="#062a68" stroke-width="1.6" stroke-linejoin="round"/><path d="m6 7 4-4 8 8-4 4-8-8Z" fill="#ff6b00"/>',
+    'Home Repairs': '<path d="m3 15 13-11 13 11v13H3V15Z" fill="#0b4ec4"/><path d="M12 28V17h8v11" fill="#fff"/><path d="m17 9 2 3 4-1-2 4 2 3-4-1-3 2v-4l-3-2 4-1Z" fill="#ff6b00"/>',
+    Painting: '<path d="M5 4h22v10H5zM16 14v5a4 4 0 0 1-4 4h-2v5" fill="#0b4ec4" stroke="#062a68" stroke-width="2" stroke-linejoin="round"/><path d="M9 7h4m3 0h6m-12 4h5" stroke="#ff6b00" stroke-width="2" stroke-linecap="round"/>',
+    'Appliance Repair': '<rect x="7" y="3" width="18" height="27" rx="3" fill="#0b4ec4"/><path d="M8 11h16M11 7h2m-2 8h10v11H11z" fill="none" stroke="#fff" stroke-width="1.8"/><path d="m20 16-4 5h3l-1 5 5-7h-3l1-3Z" fill="#ff6b00"/>',
+    'Pest Control': '<ellipse cx="16" cy="18" rx="5" ry="7" fill="#ff6b00"/><circle cx="16" cy="8" r="4" fill="#0b4ec4"/><path d="m11 14-5-4m15 4 5-4M10 19H4m18 0h6M12 24l-4 4m12-4 4 4" stroke="#062a68" stroke-width="2" stroke-linecap="round"/>',
+    'Packers & Movers': '<path d="m16 3 12 7-12 7-12-7 12-7Z" fill="#ff6b00" stroke="#062a68" stroke-width="1.5"/><path d="M4 10v13l12 7 12-7V10M16 17v13M10 6.5l12 7" fill="none" stroke="#0b4ec4" stroke-width="2"/>',
+    Gardening: '<path d="M27 4C13 4 6 11 6 20c0 5 3 8 8 8 9 0 13-9 13-24Z" fill="#0b4ec4"/><path d="M4 29 21 11" stroke="#ff6b00" stroke-width="2.5" stroke-linecap="round"/><path d="M14 19c0 3 2 5 5 5" fill="none" stroke="#fff" stroke-width="2"/>',
+    'Delivery & Rider': '<path d="M3 8h15v15H3zM18 13h7l4 5v5H18z" fill="#0b4ec4"/><circle cx="9" cy="25" r="3" fill="#ff6b00"/><circle cx="24" cy="25" r="3" fill="#062a68"/><path d="M21 15h3l3 4h-6" fill="none" stroke="#fff" stroke-width="1.8"/>',
+    'Helper & Assistant': '<circle cx="12" cy="10" r="5" fill="#ff6b00"/><circle cx="23" cy="12" r="4" fill="#0b4ec4"/><path d="M3 28c0-6 3-10 9-10s9 4 9 10m-1-7c5-2 9 1 9 7" fill="none" stroke="#062a68" stroke-width="2.5" stroke-linecap="round"/>',
+    'Cleaning & Housekeeping': '<path d="M4 27h24M7 27V12h18v15M11 12V7h10v5" fill="none" stroke="#0b4ec4" stroke-width="2.5" stroke-linejoin="round"/><path d="m16 16 1.5 3.5L21 21l-3.5 1.5L16 26l-1.5-3.5L11 21l3.5-1.5L16 16Z" fill="#ff6b00"/>',
+    'Packaging & Warehouse': '<path d="m16 3 12 7-12 7-12-7 12-7Zm-12 7v13l12 7 12-7V10M16 17v13" fill="#0b4ec4" stroke="#062a68" stroke-width="1.6"/><path d="M11 6 23 13" stroke="#ff6b00" stroke-width="2"/>',
+    'Driver & Transport': '<path d="M4 12h16l3 5h4v8H4v-13Z" fill="#0b4ec4"/><path d="M20 13v5h7" fill="none" stroke="#ff6b00" stroke-width="2"/><circle cx="10" cy="25" r="3" fill="#062a68"/><circle cx="23" cy="25" r="3" fill="#ff6b00"/>',
+    'Restaurant & Kitchen': '<path d="M8 17a8 8 0 0 1 16 0v3H8v-3Z" fill="#ff6b00"/><path d="M4 22h24M16 8V3m-5 6-3-4m13 4 3-4M9 27h14" fill="none" stroke="#0b4ec4" stroke-width="2.4" stroke-linecap="round"/>',
+    'Technician & Skilled Work': '<path d="M19 4a8 8 0 0 0-9 10L4 20l5 5 6-6a8 8 0 0 0 10-9l-5 5-5-5 4-6Z" fill="#0b4ec4"/><path d="m5 21 3 3m11-13 3 3" stroke="#ff6b00" stroke-width="2" stroke-linecap="round"/>',
+    'Security & Part-Time': '<path d="M16 3 27 7v8c0 7-4.5 11-11 14C9.5 26 5 22 5 15V7l11-4Z" fill="#0b4ec4"/><path d="M16 10v12m-5-6h10" stroke="#ff6b00" stroke-width="2.5" stroke-linecap="round"/>',
+    'Emergency Help': '<path d="M16 3a13 13 0 1 0 0 26 13 13 0 0 0 0-26Z" fill="#0b4ec4"/><path d="M16 8v16m-8-8h16" stroke="#ff6b00" stroke-width="4" stroke-linecap="round"/>',
+    'Blood Donor': '<path d="M16 3C12 9 7 14 7 20a9 9 0 0 0 18 0c0-6-5-11-9-17Z" fill="#ff6b00"/><path d="M12 20c0-2 1-4 3-6-1 4 0 6 3 8-2 2-6 1-6-2Z" fill="#0b4ec4"/>',
+    'Lost & Found': '<circle cx="13" cy="13" r="9" fill="#0b4ec4"/><path d="m20 20 8 8" stroke="#ff6b00" stroke-width="3.5" stroke-linecap="round"/><circle cx="13" cy="13" r="3.5" fill="#fff"/>',
+    'Neighbourhood Notice': '<path d="M4 13h6l14-7v20l-14-7H4v-6Z" fill="#ff6b00"/><path d="m11 20 3 8h5l-4-10m12-7 3-3m-3 13 3 3" fill="none" stroke="#062a68" stroke-width="2" stroke-linecap="round"/>',
+    'Local Event': '<rect x="4" y="7" width="24" height="22" rx="4" fill="#0b4ec4"/><path d="M4 13h24M10 4v6m12-6v6" stroke="#062a68" stroke-width="2.4" stroke-linecap="round"/><path d="M10 19h4m4 0h4m-12 5h4" stroke="#ff6b00" stroke-width="2.5" stroke-linecap="round"/>',
+    'Safety Alert': '<path d="M16 3 28 25H4L16 3Z" fill="#ff6b00" stroke="#062a68" stroke-width="1.6" stroke-linejoin="round"/><path d="M16 11v7m0 3v.1" stroke="#0b4ec4" stroke-width="2.5" stroke-linecap="round"/>'
+  };
+  const icon = icons[label] || '<circle cx="16" cy="16" r="12" fill="#0b4ec4"/><path d="M10 16h12m-6-6v12" stroke="#ff6b00" stroke-width="2.5" stroke-linecap="round"/>';
+  return '<svg class="category-svg-icon" viewBox="0 0 32 32" aria-hidden="true">' + icon + '</svg>';
 }
 
 const CATEGORY_CATALOG = {
@@ -1830,12 +1855,43 @@ const CATEGORY_CATALOG = {
 };
 
 const CATEGORY_PAGE_CONFIG = {
-  services: { page: 'services.html', label: 'Pros', formType: 'service', inputId: 'serviceSearchInput', search: query => triggerServiceSearch(query) },
-  jobs: { page: 'work.html', label: 'Jobs', formType: 'job', inputId: 'workSearchInput', search: query => triggerWorkSearch(query) },
-  posts: { page: 'community.html', label: 'Posts', formType: 'community', inputId: 'communitySearchInput', search: query => triggerCommunitySearch(query) }
+  services: { page: 'services.html', label: 'Pros', singular: 'Pro', formType: 'service', inputId: 'serviceSearchInput', search: query => triggerServiceSearch(query) },
+  jobs: { page: 'work.html', label: 'Jobs', singular: 'Job', formType: 'job', inputId: 'workSearchInput', search: query => triggerWorkSearch(query) },
+  posts: { page: 'community.html', label: 'Posts', singular: 'Post', formType: 'community', inputId: 'communitySearchInput', search: query => triggerCommunitySearch(query) }
 };
-const categorySnapshots = { services: null, jobs: null, posts: null };
+function readSessionCache(key, fallback) {
+  try {
+    const cached = sessionStorage.getItem(key);
+    return cached ? JSON.parse(cached) : fallback;
+  } catch (error) {
+    console.warn('Session cache could not be read (' + key + '):', error);
+    return fallback;
+  }
+}
+
+const cachedCatalogCounts = readSessionCache('karyamitraCatalogCountsCache', {});
+const categorySnapshots = {
+  services: cachedCatalogCounts.services || null,
+  jobs: cachedCatalogCounts.jobs || null,
+  posts: cachedCatalogCounts.posts || null
+};
 const activeCatalogCategories = {};
+
+function saveCatalogCountSnapshot(type, response) {
+  const recordsKey = type === 'services' ? 'services' : type === 'jobs' ? 'jobs' : 'posts';
+  if (!response || response.success !== true || !Array.isArray(response[recordsKey])) return;
+  categorySnapshots[type] = response;
+  const snapshots = {};
+  Object.keys(categorySnapshots).forEach(snapshotType => {
+    const categories = categorySnapshots[snapshotType] && categorySnapshots[snapshotType].categories;
+    if (Array.isArray(categories)) snapshots[snapshotType] = { categories };
+  });
+  try {
+    sessionStorage.setItem('karyamitraCatalogCountsCache', JSON.stringify(snapshots));
+  } catch (error) {
+    console.warn('Catalog counts could not be cached:', error);
+  }
+}
 
 function getCatalogRecords(type, response) {
   if (!response) return null;
@@ -1845,8 +1901,13 @@ function getCatalogRecords(type, response) {
 
 function getLiveCatalogCount(type, category, response) {
   const records = getCatalogRecords(type, response);
-  if (!records) return null;
   const normalizedCategory = normalizeCatalogCategory(category);
+  if (!records) {
+    const categoryCounts = response && Array.isArray(response.categories) ? response.categories : null;
+    if (!categoryCounts) return null;
+    const match = categoryCounts.find(item => normalizeCatalogCategory(item.name) === normalizedCategory);
+    return match ? Number(match.count) || 0 : 0;
+  }
   return records.filter(record => normalizeCatalogCategory(record.category) === normalizedCategory).length;
 }
 
@@ -1856,7 +1917,8 @@ function normalizeCatalogCategory(category) {
 
 function getCatalogCountLabel(type, category, response) {
   const count = getLiveCatalogCount(type, category, response);
-  const label = CATEGORY_PAGE_CONFIG[type].label;
+  const labels = CATEGORY_PAGE_CONFIG[type];
+  const label = count === 1 ? labels.singular : labels.label;
   return (count === null ? '—' : count) + ' ' + label;
 }
 
@@ -2101,9 +2163,9 @@ function setupCategoryCatalogControls() {
       fetchJson(withCity('/jobs')),
       fetchJson(withCity('/posts'))
     ]);
-    if (services && services.success) categorySnapshots.services = services;
-    if (jobs && jobs.success) categorySnapshots.jobs = jobs;
-    if (posts && posts.success) categorySnapshots.posts = posts;
+    saveCatalogCountSnapshot('services', services);
+    saveCatalogCountSnapshot('jobs', jobs);
+    saveCatalogCountSnapshot('posts', posts);
     updateActiveCatalogCardCounts();
   }
 
@@ -2178,9 +2240,9 @@ async function loadStaticPageCatalogs() {
     fetchJson(withCity('/jobs')),
     fetchJson(withCity('/posts'))
   ]);
-  categorySnapshots.services = services;
-  categorySnapshots.jobs = jobs;
-  categorySnapshots.posts = posts;
+  saveCatalogCountSnapshot('services', services);
+  saveCatalogCountSnapshot('jobs', jobs);
+  saveCatalogCountSnapshot('posts', posts);
   const responses = { services, jobs, posts };
   if (detailCatalog) renderCatalogStrip('detailsCategoryCatalog', Object.keys(CATEGORY_CATALOG), responses, true);
   if (profileCatalog) renderCatalogStrip('profileCategoryCatalog', Object.keys(CATEGORY_CATALOG), responses, true);
@@ -2416,7 +2478,7 @@ async function loadPlatformStats() {
     ? '—'
     : Number(data.avgRating).toFixed(1) + '★';
   if (summary) {
-    summary.textContent = (Number(data.activeMembers) || 0) + ' members';
+    summary.textContent = (Number(data.totalUsers) || 0) + ' members';
   }
 }
 
@@ -2944,9 +3006,10 @@ function setupLocationManager() {
       if (subtext.locationRollAnimation) subtext.locationRollAnimation.cancel();
       if (typeof subtext.animate === 'function') {
         subtext.locationRollAnimation = subtext.animate([
-          { opacity: 0.85, transform: 'translateY(3px)' },
+          { opacity: 0.9, transform: 'translateY(2px)' },
+          { opacity: 0.96, transform: 'translateY(1px)' },
           { opacity: 1, transform: 'translateY(0)' }
-        ], { duration: 250, easing: 'ease-out' });
+        ], { duration: 420, easing: 'ease-in-out' });
       }
     };
     showPart();
@@ -3019,6 +3082,10 @@ function setupLocationManager() {
   }
 
   if (activeLocations) {
+    const cachedLocations = readSessionCache('karyamitraActiveLocationsCache', null);
+    if (Array.isArray(cachedLocations)) {
+      renderActiveLocationOptions(cachedLocations);
+    }
     activeLocations.addEventListener('click', event => {
       const chip = event.target.closest('[data-city]');
       if (!chip) return;
@@ -3027,10 +3094,19 @@ function setupLocationManager() {
     });
     fetchJson('/stats').then(data => {
       if (!data || !data.success) {
-        activeLocations.textContent = 'Active locations are unavailable right now.';
+        if (!Array.isArray(cachedLocations)) activeLocations.textContent = 'Active locations are unavailable right now.';
         return;
       }
       const locations = Array.isArray(data.locations) ? data.locations : [];
+      try {
+        sessionStorage.setItem('karyamitraActiveLocationsCache', JSON.stringify(locations));
+      } catch (error) {
+        console.warn('Active locations could not be cached:', error);
+      }
+      renderActiveLocationOptions(locations);
+    });
+
+    function renderActiveLocationOptions(locations) {
       activeLocations.replaceChildren();
       if (!locations.length) {
         const empty = document.createElement('p');
@@ -3047,7 +3123,7 @@ function setupLocationManager() {
         button.textContent = location;
         activeLocations.appendChild(button);
       });
-    });
+    }
   }
 
   if (saveCustomLocBtn && customCityInput) {
@@ -3489,9 +3565,9 @@ async function initHomePage() {
     fetchJson(withCity('/services')),
     fetchJson(withCity('/posts'))
   ]);
-  categorySnapshots.services = serviceData;
-  categorySnapshots.jobs = data;
-  categorySnapshots.posts = communityData;
+  saveCatalogCountSnapshot('services', serviceData);
+  saveCatalogCountSnapshot('jobs', data);
+  saveCatalogCountSnapshot('posts', communityData);
   renderCatalogStrip('homeCategoryStrip', Object.keys(CATEGORY_CATALOG), {
     services: serviceData,
     jobs: data,
@@ -3585,7 +3661,7 @@ async function initServicesPage() {
     if (catGrid) renderCatalogStrip('categoriesGrid', ['services'], { services: categorySnapshots.services }, false);
     listGrid.innerHTML = '<div class="data-state">Loading verified local service providers...</div>';
     const data = await fetchJson(withCity('/services'));
-    categorySnapshots.services = data;
+    saveCatalogCountSnapshot('services', data);
     if (catGrid) renderCatalogStrip('categoriesGrid', ['services'], { services: data }, false);
 
     if (data && data.services && data.services.length > 0) {
@@ -3729,7 +3805,7 @@ async function initWorkPage() {
   renderCatalogStrip('workCategoryFilters', ['jobs'], { jobs: categorySnapshots.jobs }, false);
   grid.innerHTML = '<div class="data-state">Loading nearby job listings...</div>';
   const data = await fetchJson(withCity('/jobs'));
-  categorySnapshots.jobs = data;
+  saveCatalogCountSnapshot('jobs', data);
   renderCatalogStrip('workCategoryFilters', ['jobs'], { jobs: data }, false);
 
   if (!data) {
@@ -3911,7 +3987,7 @@ async function initCommunityPage() {
   renderCatalogStrip('communityCategoryFilters', ['posts'], { posts: categorySnapshots.posts }, false);
   list.innerHTML = '<div class="data-state">Loading community feed...</div>';
   const data = await fetchJson(withCity('/posts'));
-  categorySnapshots.posts = data;
+  saveCatalogCountSnapshot('posts', data);
   renderCatalogStrip('communityCategoryFilters', ['posts'], { posts: data }, false);
 
   if (!data) {

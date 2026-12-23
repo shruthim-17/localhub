@@ -37,6 +37,17 @@
   padding: 0;
 }
 
+*, *::before, *::after {
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+[role="button"]:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 html, body {
   min-height: 100%;
   font-family: 'Poppins', 'Inter', system-ui, sans-serif;
@@ -64,6 +75,9 @@ html, body {
   display: block;
   width: min(200px, 70vw);
   max-height: min(200px, 70vw);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
   object-fit: contain;
 }
 
@@ -377,7 +391,7 @@ a:focus:not(:focus-visible),
   font-size: 0.88rem;
   font-weight: 600;
   color: var(--text-main);
-  transition: opacity 0.25s ease, transform 0.25s ease, font-size 0.25s ease;
+  transition: opacity 0.35s ease, transform 0.35s ease, font-size 0.25s ease;
 }
 
 .live-status-pill {
@@ -2134,8 +2148,7 @@ a:focus:not(:focus-visible),
 .sheet-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
-  backdrop-filter: blur(8px);
+  background: rgba(6, 42, 104, 0.45);
   opacity: 0;
   pointer-events: none;
   transition: opacity 220ms ease;
@@ -2240,8 +2253,7 @@ a:focus:not(:focus-visible),
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
-  backdrop-filter: blur(8px);
+  background: rgba(6, 42, 104, 0.45);
   display: grid;
   place-items: center;
   padding: 12px;
@@ -4396,6 +4408,12 @@ body {
   white-space: nowrap;
 }
 
+.icon-btn:active,
+.modal-header .icon-btn:active,
+.catalog-modal-header .icon-btn:active {
+  background-color: #ffffff;
+}
+
 .details-hero {
   gap: 0.65rem;
   padding: 1.2rem 1.1rem;
@@ -4547,6 +4565,25 @@ body {
   height: 1.55rem;
 }
 
+.catalog-tile-icon .category-svg-icon,
+.catalog-modal-select .category-svg-icon {
+  transform-origin: center;
+  animation: catalogIconFloat 3.2s ease-in-out infinite;
+}
+
+.catalog-modal-item:nth-child(3n + 2) .category-svg-icon {
+  animation-delay: 180ms;
+}
+
+.catalog-modal-item:nth-child(3n) .category-svg-icon {
+  animation-delay: 360ms;
+}
+
+@keyframes catalogIconFloat {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-2px) rotate(2deg); }
+}
+
 .catalog-tile-name {
   display: -webkit-box;
   max-width: 100%;
@@ -4677,8 +4714,7 @@ body {
   align-items: flex-end;
   justify-content: center;
   padding: 1rem;
-  background: rgba(6, 42, 104, 0.48);
-  backdrop-filter: blur(5px);
+  background: rgba(6, 42, 104, 0.45);
 }
 
 .catalog-modal-overlay.open {
@@ -5220,6 +5256,9 @@ body {
 }
 
 .feedback-star {
+  background: transparent;
+  border: none;
+  padding: 4px;
   transition: transform 160ms ease, color 160ms ease;
 }
 
@@ -5255,7 +5294,7 @@ body {
 .feedback-stars {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 0;
   margin: 12px 0 6px;
 }
 
@@ -5277,7 +5316,7 @@ body {
   display: block;
   width: 34px;
   height: 34px;
-  fill: #f8fafc;
+  fill: transparent;
   stroke: #94a3b8;
   stroke-width: 1.8;
   stroke-linejoin: round;

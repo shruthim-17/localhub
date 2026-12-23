@@ -2591,8 +2591,11 @@ app.post('/api/post', async (req, res) => {
   const ownerPhone = normalizePhone(contactPhone);
   const postLocation = String(location || '').trim();
   const postDate = String(date || '').trim();
-  const postTime = String(time || '').trim();
-  const postTiming = [postDate, postTime].filter(Boolean).join(' · ') || String(timing || '').trim();
+  const submittedTime = String(time || '').trim();
+  const postTime = submittedTime === '00:00' ? '' : submittedTime;
+  const submittedTiming = String(timing || '').trim();
+  const postTiming = [postDate, postTime].filter(Boolean).join(' · ')
+    || (submittedTiming === '00:00' ? '' : submittedTiming);
   const parsedLocation = parseLocationMeta(postLocation);
   const locationMeta = {};
   for (const [field, fallback] of Object.entries(parsedLocation)) {

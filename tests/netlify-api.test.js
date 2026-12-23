@@ -297,6 +297,8 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const serviceRecord = JSON.parse(service.body).service;
   assert.equal(serviceRecord.ownerEmail, account.email);
   assert.equal(serviceRecord.ownerPhone, '+15550100200');
+  assert.equal(serviceRecord.time, '');
+  assert.equal(serviceRecord.timing, '');
 
   const booking = await request('POST', '/.netlify/functions/api/bookings', {
     serviceId: serviceRecord.id,
@@ -308,6 +310,7 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const community = await request('POST', '/.netlify/functions/api/post', {
     type: 'community',
     title: communityTitle,
+    time: '00:00',
     contactName: account.name,
     email: account.email.toUpperCase(),
     phone: '+1 (555) 010-0200',
@@ -317,6 +320,8 @@ test('Netlify handler links new listings and fulfilled jobs to profile history',
   const postRecord = JSON.parse(community.body).post;
   assert.equal(postRecord.ownerEmail, account.email);
   assert.equal(postRecord.ownerPhone, '+15550100200');
+  assert.equal(postRecord.time, '');
+  assert.equal(postRecord.timing, '');
 
   const beforeFulfillResponse = await request(
     'GET',

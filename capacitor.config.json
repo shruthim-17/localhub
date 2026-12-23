@@ -2,6 +2,7 @@
   "appId": "com.karyamitra.app",
   "appName": "KaryaMitra",
   "webDir": "dist",
+  "backgroundColor": "#ffffff",
   "plugins": {
     "SplashScreen": {
       "launchShowDuration": 0,
