@@ -109,7 +109,7 @@
       <div class="home-header-controls">
         <button class="location-badge-wrap" id="openLocationModalBtn" type="button" title="Click to Change Location" aria-label="Change your location">
           <span class="loc-pin-icon" aria-hidden="true">📍</span>
-          <span id="homeSubtext" aria-live="polite" aria-label="Rotating area, city, and state">Set your location</span>
+          <span id="homeSubtext" aria-live="polite" aria-label="Saved city or location">Set your location</span>
           <span class="loc-edit-hint" aria-hidden="true">▾</span>
         </button>
         <div class="top-actions">
@@ -149,7 +149,12 @@
     <section class="purpose-grid" id="homePurposeGrid">
       <a href="services.html" class="purpose-card service-card">
         <div class="purpose-top">
-          <div class="purpose-icon" data-category-icon="Home Repairs"></div>
+          <div class="purpose-icon" aria-hidden="true">
+            <svg class="category-svg-icon" viewBox="0 0 32 32">
+              <path d="m19 4-4 4 9 9 4-4a9 9 0 0 1-12 12l-9 4-3-3 4-9a9 9 0 0 1 12-12Z" fill="#0b4ec4"/>
+              <path d="M5 27 27 5" fill="none" stroke="#ff6b00" stroke-width="2.5" stroke-linecap="round"/>
+            </svg>
+          </div>
           <span class="purpose-badge">PROS NEARBY</span>
         </div>
         <div>
@@ -161,7 +166,14 @@
 
       <a href="work.html" class="purpose-card work-card">
         <div class="purpose-top">
-          <div class="purpose-icon" data-category-icon="Helper Work"></div>
+          <div class="purpose-icon" aria-hidden="true">
+            <svg class="category-svg-icon" viewBox="0 0 32 32">
+              <rect x="4" y="9" width="24" height="18" rx="2.5" fill="#0b4ec4"/>
+              <path d="M11 9V6.5A2.5 2.5 0 0 1 13.5 4h5A2.5 2.5 0 0 1 21 6.5V9" fill="none" stroke="#062a68" stroke-width="2"/>
+              <path d="M4 16h24" fill="none" stroke="#ff6b00" stroke-width="2.5"/>
+              <rect x="14" y="14" width="4" height="5" rx="1" fill="#fff"/>
+            </svg>
+          </div>
           <span class="purpose-badge">GIGS & SHIFTS</span>
         </div>
         <div>
@@ -173,7 +185,12 @@
 
       <a href="community.html" class="purpose-card community-card">
         <div class="purpose-top">
-          <div class="purpose-icon" data-category-icon="Community Notice"></div>
+          <div class="purpose-icon" aria-hidden="true">
+            <svg class="category-svg-icon" viewBox="0 0 32 32">
+              <path d="M5 13h5l13-6v18l-13-6H5Z" fill="#ff6b00" stroke="#062a68" stroke-width="1.5" stroke-linejoin="round"/>
+              <path d="M10 19v7h5l-2-6M26 10l3-3m-3 15 3 3m-2-9h4" fill="none" stroke="#0b4ec4" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+          </div>
           <span class="purpose-badge">NEIGHBOURHOOD</span>
         </div>
         <div>

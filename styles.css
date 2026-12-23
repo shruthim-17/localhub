@@ -2261,12 +2261,14 @@ a:focus:not(:focus-visible),
   z-index: 3000;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 220ms ease;
+  transition: none !important;
+  animation: none !important;
 }
 
 #locationModal {
   -webkit-tap-highlight-color: transparent;
-  transition: opacity 0.25s ease;
+  transition: none !important;
+  animation: none !important;
 }
 
 .modal-overlay.open {
@@ -2287,12 +2289,13 @@ a:focus:not(:focus-visible),
   display: flex;
   flex-direction: column;
   gap: 1.2rem;
-  transform: scale(0.95);
-  transition: transform 220ms ease;
+  transform: none !important;
+  transition: none !important;
+  animation: none !important;
 }
 
 .modal-overlay.open .modal-card {
-  transform: scale(1);
+  transform: none !important;
 }
 
 .modal-header {
@@ -4715,11 +4718,14 @@ body {
   justify-content: center;
   padding: 1rem;
   background: rgba(6, 42, 104, 0.45);
+  transition: none !important;
+  animation: none !important;
 }
 
 .catalog-modal-overlay.open {
   display: flex;
-  animation: catalogFadeIn 180ms ease-out;
+  animation: none !important;
+  transition: none !important;
 }
 
 .catalog-modal-card {
@@ -4732,7 +4738,9 @@ body {
   border-radius: 24px;
   background: #f3f6fb;
   box-shadow: 0 24px 70px rgba(6, 42, 104, 0.24);
-  animation: catalogRiseIn 220ms ease-out;
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
 }
 
 .catalog-modal-header {

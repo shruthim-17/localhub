@@ -471,12 +471,17 @@ function setupLanguageSupport() {
       if (status) status.textContent = result && result.success
         ? 'Language preference saved.'
         : (result && result.error) || 'Language saved on this device, but could not sync to your profile.';
-      translatePage();
+      if (getTranslationLanguage() !== 'en') translatePage();
       announceVoiceAction('Language updated.');
     });
   }
+  if (getTranslationLanguage() === 'en') {
+    if (translationObserver) translationObserver.disconnect();
+    return;
+  }
   translatePage();
   translationObserver = new MutationObserver(() => {
+    if (getTranslationLanguage() === 'en') return;
     clearTimeout(translationTimer);
     translationTimer = setTimeout(() => translatePage(), 350);
   });
@@ -2995,31 +3000,11 @@ function setupLocationManager() {
   const renderLocation = (location, locationMeta) => {
     if (!subtext) return;
     const meta = locationMeta || getSelectedLocationMeta();
-    const parts = [meta.area, meta.city, meta.state].map(part => String(part || '').trim()).filter(Boolean);
-    if (!parts.length) parts.push(...String(location || '').split(',').map(part => part.trim()).filter(Boolean));
-    let activePart = 0;
-    const showPart = () => {
-      const displayedLocation = parts.length ? parts[activePart] : 'Set your location';
-      subtext.textContent = displayedLocation;
-      subtext.classList.toggle('location-name-long', displayedLocation.length > 14);
-      subtext.title = parts.join(' · ') || 'Set your location';
-      if (subtext.locationRollAnimation) subtext.locationRollAnimation.cancel();
-      if (typeof subtext.animate === 'function') {
-        subtext.locationRollAnimation = subtext.animate([
-          { opacity: 0.9, transform: 'translateY(2px)' },
-          { opacity: 0.96, transform: 'translateY(1px)' },
-          { opacity: 1, transform: 'translateY(0)' }
-        ], { duration: 420, easing: 'ease-in-out' });
-      }
-    };
-    showPart();
-    if (subtext.locationTimer) clearInterval(subtext.locationTimer);
-    if (parts.length > 1) {
-      subtext.locationTimer = setInterval(() => {
-        activePart = (activePart + 1) % parts.length;
-        showPart();
-      }, 2600);
-    }
+    const locationParts = String(location || '').split(',').map(part => part.trim()).filter(Boolean);
+    const displayedLocation = String(meta.city || '').trim() || locationParts[1] || locationParts[0] || 'Set your location';
+    subtext.textContent = displayedLocation;
+    subtext.classList.toggle('location-name-long', displayedLocation.length > 14);
+    subtext.title = [meta.area, meta.city, meta.state].map(part => String(part || '').trim()).filter(Boolean).join(' · ') || displayedLocation;
   };
 
   const savedLoc = localStorage.getItem('karyamitraLocation') || getCurrentUser().location || '';

@@ -1,10 +1,10 @@
-const CACHE_NAME = 'karyamitra-shell-v2';
+const CACHE_NAME = 'karyamitra-shell-v5';
 const APP_SHELL = [
   '/index.html',
   '/styles.css',
   '/script.js',
   '/manifest.json',
-  '/assets/karyamitra-original.jpeg'
+  '/assets/karyamitra-logo.png'
 ];
 
 self.addEventListener('install', event => {
